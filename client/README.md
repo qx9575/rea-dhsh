@@ -9,11 +9,11 @@
 Windows 也可单独运行 `client\build_debug.cmd` 或 `client\build_release.cmd`，每个脚本只配置并编译对应配置。
 
 ```bash
-DHSH_SHDATA='D:/software/dhsh/shdata' \
+DHSH_SHDATA='F:/tools/dhsh/shdata' \
 DHSH_MAP_CACHE="$PWD/client/build/map-cache" \
 cmake -S client -B client/build \
   -G 'Visual Studio 17 2022' -A Win32 \
-  -DPython3_EXECUTABLE='D:/software/anaconda3/python.exe'
+  -DPython3_EXECUTABLE='E:/anaconda3/python.exe'
 cmake --build client/build --config Debug
 cmake --build client/build --config Release
 ```
@@ -25,8 +25,8 @@ cmake --build client/build --config Release
 原生客户端直接读取 PAK 中的地图逻辑、角色和界面资源，但 M1 的私有地图背景先由已验证的 `tools/client_map_cache.py` 解码为 PNG：
 
 ```bash
-'D:/software/anaconda3/python.exe' tools/client_map_cache.py \
-  --shdata 'D:/software/dhsh/shdata' \
+'E:/anaconda3/python.exe' tools/client_map_cache.py \
+  --shdata 'F:/tools/dhsh/shdata' \
   --map YingTianFu \
   --cache client/build/map-cache --png-level 1
 ```
@@ -37,7 +37,7 @@ cmake --build client/build --config Release
 
 ```bash
 client/build/Debug/dhsh_client.exe \
-  --shdata 'D:/software/dhsh/shdata' \
+  --shdata 'F:/tools/dhsh/shdata' \
   --map YingTianFu \
   --cache client/build/map-cache \
   --log client/build/startup.log
@@ -82,7 +82,7 @@ client/build/Debug/dhsh_client.exe \
 在仓库根目录运行：
 
 ```bash
-'D:/software/anaconda3/python.exe' tools/package_client.py
+'E:/anaconda3/python.exe' tools/package_client.py
 ```
 
 默认读取 `client/build/Release/dhsh_client.exe` 和 `client/build/map-cache`，生成 `client/dist/dhsh-client/` 与同名 ZIP。包内包含 EXE、README、`run_client.cmd` 和地图缓存，不复制原游戏 PAK。可用 `--client`、`--cache`、`--output-dir`、`--zip` 覆盖路径，或用 `--no-zip` 只生成目录。输出已存在时默认报错，不覆盖旧文件。
@@ -105,9 +105,9 @@ ctest --test-dir client/build -C Release -R m1_ --output-on-failure
 最终签收必须确认这两个测试均为 Passed，不能把 SKIP 当作真实验收通过。窗口烟测可单独运行：
 
 ```bash
-'D:/software/anaconda3/python.exe' tools/client_window_smoke.py \
+'E:/anaconda3/python.exe' tools/client_window_smoke.py \
   --client "$PWD/client/build/Debug/dhsh_client.exe" \
-  --shdata 'D:/software/dhsh/shdata' \
+  --shdata 'F:/tools/dhsh/shdata' \
   --cache "$PWD/client/build/map-cache" \
   --sample-seconds 25
 ```
@@ -116,8 +116,8 @@ ctest --test-dir client/build -C Release -R m1_ --output-on-failure
 
 ## 只读边界与当前限制
 
-- `D:/software/dhsh` 是只读旧版基线；客户端和缓存工具不得修改其中的 PAK、MAP 或其他资源。所有缓存、日志和截图只能写入本构建树中的新专用路径。
-- 只读使用 `D:/software/dhsh2`，不关闭其进程，不加载原 EXE/保护 DLL，默认离线运行（不联网），不修改原资源。
+- `F:/tools/dhsh` 是只读数据目录（2026-12-16 换机后；当前 `shdata` 为 1.50.42，与既有 1.50.22 验收基线可能不同，旧证据需按版本核对）；客户端和缓存工具不得修改其中的 PAK、MAP 或其他资源。所有缓存、日志和截图只能写入本构建树中的新专用路径。
+- 新版参照 `F:/tools/dhsh2` 仅作只读对照，不关闭其进程，不加载原 EXE/保护 DLL，默认离线运行（不联网），不修改原资源。
 - 默认没有登录、账号、角色选择、完整游戏流程或完整 SCP 功能；只有 M1 本地场景和已实现的有限交互。显式 `--online` 提供有限在线聊天（登录 + 聊天收发），仍不含 NPC 同步、移动或完整世界行为。
 - 当前只确认应天府本地出生点和一个本地 NPC 预设；其他地图、出生点和 NPC 不会自动替代。
 - 私有地图背景需要预生成缓存；这并非完整资源的通用解码或导出管线。

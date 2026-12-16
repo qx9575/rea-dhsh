@@ -13,7 +13,7 @@
    - 只在可走区域出现（应与寻路/NavGrid 判定一致），点到 UI/不可走处不出。
 3. **约束**：
    - 客户端继续使用旧 PAK 资源；新版仅作视觉参照；
-   - 运行方式：`client\build\Release\dhsh_client.exe --shdata D:\software\dhsh\shdata`，
+   - 运行方式：`client\build\Release\dhsh_client.exe --shdata F:\tools\dhsh\shdata`，
      编译 `client\build_release.cmd`；用户手动验证。
 
 ## 二、已完成的成果
@@ -122,7 +122,7 @@
 | 静态分析产物 | `.rea/cursor_*.json/.c`、`.rea/cursor_mgr*.json`、`.rea/cursor_update.json`、`.rea/exe_strings_effect.txt` |
 | Ghidra | `ghidra-proj/dhsh-7a5e`（程序 `Game-7a5e…exe`） |
 | 客户端接入点 | `client/src/input/MapInput.cpp`、`client/src/navigation/NavGrid.cpp`、`client/src/app/App.cpp`、`client/src/render/SoftwareRenderer.*`、`client/src/formats/A16.cpp`、`client/src/formats/Pif.cpp`、`client/src/resource/PakResourceProvider.*` |
-| 运行中的参照客户端 | PID 17980，`D:\software\dhsh2\shdata\Game.exe`（1.50.27，只读） |
+| 运行中的参照客户端 | PID 17980，`F:\tools\dhsh2\shdata\Game.exe`（1.50.27，只读） |
 
 ## 五、待确认问题
 
@@ -176,7 +176,7 @@
 ### 已证实
 
 - `help/pe.txt` 首行 SHA256 `0dbc18…b519f` 与运行中的
-  `D:\software\dhsh2\shdata\Game.exe`（1.50.27）完全一致，导出/导入/RVA 表对该版本有效。
+  `F:\tools\dhsh2\shdata\Game.exe`（1.50.27）完全一致，导出/导入/RVA 表对该版本有效。
   本轮用其导出表成功挂钩 `WFile::Open`、`WAlphaBitmap::ctor/Create` 等 7 个地址，
   均正常安装、正常卸载。
 - `help/game_observe.js` 的 `luaL_loadbuffer @0x4ea880` 16 字节签名匹配新版，可挂钩。

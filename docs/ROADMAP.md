@@ -1,7 +1,7 @@
 # 资源与脚本分析路线图（dhsh / Hero2D）
 
-- 目标：`D:\software\dhsh`（《新水浒Q传》客户端 1.50.20）
-- 工作区：`D:\ai-work-flow\rea-dhsh`
+- 目标：`F:\tools\dhsh`（《新水浒Q传》客户端 1.50.20）
+- 工作区：`F:\rea-dhsh\rea-dhsh`
 - 基线日期：2026-10-19
 - 已有基线产物：`pak_inventory.json`（523,212 条叶子资源，约 87 MB）
 - 已有结论：`CLAUDE.md`（目录与格式初步说明）
@@ -21,7 +21,7 @@
 
 ### 1.2 非目标与约束
 
-- 只读分析 `D:\software\dhsh`，不修改、不删除、不重命名源文件。
+- 只读分析 `F:\tools\dhsh`，不修改、不删除、不重命名源文件。
 - 不运行游戏与反外挂组件；优先静态分析，避免注入/调试被保护进程。
 - 不涉及服务端协议、账号数据、绕过保护、修改客户端等用途。
 - 导出资源仅用于本地研究/兼容性分析，不对外分发游戏素材。
@@ -238,8 +238,8 @@ struct PakEntry {           // 48 bytes
 
 目标：找到 NZ/PAKF 读取与解压函数，直接确认算法，而不是盲猜。
 
-环境说明：REA 6.7.0 已注册并对 Claude Code 可用（当前会话需重连才会出现 MCP 工具，
-CLI 可直接使用）；Ghidra 12.1.2 位于 `D:\software\ghidra_12.1.2_PUBLIC`，需要
+环境说明：REA 7.1.0 已注册并对 Claude Code 可用（当前会话需重连才会出现 MCP 工具，
+CLI 可直接使用）；Ghidra 12.2 位于 `E:\ghidra_12.2_PUBLIC`（JDK 25 位于 `E:\Java\jdk-25.0.5.1+2`），需要
 `GHIDRA_INSTALL_DIR`。详见 `docs/REA-STATUS.md`。
 
 1. 用 Ghidra（或 IDA/REA）打开 `shdata/Game.exe`（只读副本）。

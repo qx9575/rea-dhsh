@@ -1,7 +1,7 @@
 # 特殊 JPG（FF D8 FF C8）格式分析
 
 - 日期：2026-10-23
-- 目标：`D:\software\dhsh\shdata\Game.exe`
+- 目标：`F:\tools\dhsh\shdata\Game.exe`
   分析基线 SHA-256 `f6bf66d2…`；当前客户端 1.50.22 为 `7a5e2c08…`
   （Game.exe 可能在运行后被改写，见 `tools/snapshot_gameexe.py`）。格式为
   数据驱动，解码结果不依赖地址；文中 VA 属旧基线，未逐项迁移。

@@ -1,6 +1,6 @@
 # 原生离线客户端 M1 验收记录
 
-日期：2026-11-11。工作区：`.worktrees/native-client`，分支 `feat/native-client`。
+日期：2026-11-11。工作区：`.worktrees/native-client`，分支 `feat/native-client`（历史记录；该 worktree/分支已不存在，现直接在主工作区 `main` 开发）。
 
 ## 结论与边界
 
@@ -8,18 +8,18 @@
 
 最终完整回归：Release **27/27 PASS、0 failed、真实 M1 两项均未 SKIP**，144.60 秒；Debug **26 PASS + 1 个 Release-only 明确 SKIP、0 failed**，183.17 秒。Release ASan 完整 M1 驱动退出 0。Task 18 规格、UAF 专项及最终 Win32 异常/F8 重开复审均由 Claude/DeepSeek 返回 APPROVED。
 
-- 资源基线固定为旧版只读 `D:\software\dhsh`，运行时使用专用 `client/build/map-cache`。
-- 新版 `D:\software\dhsh2` 仅作用户已启动实例的动态视觉参照，不替换旧版 PAK，不关闭或修改其进程。
+- 资源基线固定为旧版只读 `F:\tools\dhsh`，运行时使用专用 `client/build/map-cache`。
+- 新版 `F:\tools\dhsh2` 仅作用户已启动实例的动态视觉参照，不替换旧版 PAK，不关闭或修改其进程。
 - 不加载原 EXE/保护 DLL，不联网；缓存、日志和截图只写构建目录。
 - 正常模式不加载登录公告。`--acceptance` 是明确诊断模式，从专用 `config.pak` provider 加载真实 `ui/login/bulletin2.scp`，避免 `800config.pak` 同名空壳遮蔽；F8 隐藏/重开公告。
 
 ## 构建与验收命令
 
 ```bash
-DHSH_SHDATA='D:/software/dhsh/shdata' \
+DHSH_SHDATA='F:/tools/dhsh/shdata' \
 DHSH_MAP_CACHE="$PWD/client/build/map-cache" \
 cmake -S client -B client/build -G 'Visual Studio 17 2022' -A Win32 \
-  -DPython3_EXECUTABLE='D:/software/anaconda3/python.exe'
+  -DPython3_EXECUTABLE='E:/anaconda3/python.exe'
 cmake --build client/build --config Debug
 cmake --build client/build --config Release
 ctest --test-dir client/build -C Release --output-on-failure
@@ -132,3 +132,8 @@ widgets_.emplace_back 扩容后继续使用失效的 Widget&
 - 正常模式主界面根 SCP 没有 Lua 脚本；原 Lua 链路只在明确 `--acceptance` 模式加载公告。`.lua` include 和 SCP include 内脚本仍未实现。
 - 隐藏控件按需图片加载、父子动态可见性级联和完整公告视觉仍有限制。
 - 动态帮派 group/frame 不在应天府数据中，不能由本图验收。
+
+## 2026-11-26 后补记（本验收文档未覆盖的提交）
+
+- 11-25 后续六个提交 `e59f42c` / `4ad52e2` / `2a4e07b` / `2b9de4f` / `58def6f` / `66495da` 修正了 `0x4004` 头字段、游戏服首帧 `0x300b` ack 门禁（`0x3042` 等拒绝）、初始化字段偏移、登录序号派生、`+0x33` 所选角色名、单帧上限 16384；仅代码/loopback 测试已接入，**live 验收仍未落档**。
+- 11-26 `b33f8fd` 接入主聊天条与原生面板（`MainChatBar`/`MainPanelHost`），对应验收记录缺位。详见 `docs/PROGRESS.md` 的“客户端新一轮进展”章节。

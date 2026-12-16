@@ -1,6 +1,6 @@
 # NZ 资源封装格式（已破解 0x0A/0x0B）
 
-- 目标：`D:\software\dhsh\shdata\Game.exe`
+- 目标：`F:\tools\dhsh\shdata\Game.exe`
   SHA-256 `f6bf66d24a3523bb6a30541589fabea36bbceec84355463d8e2c99e3b7f16be9`
 - 日期：2026-10-19
 - 方法：REA + Ghidra 静态反编译 + Capstone 定点反汇编；未运行游戏、未注入进程。

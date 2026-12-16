@@ -2,7 +2,7 @@
 
 本文记录原版 `Game.exe` 1.50.29 的 NPC 对象布局、动态加载行为、配置表解析，
 以及原生客户端 `client/` 已接入的 NPC 与基础 HUD 面板。所有动态读取均为
-只读；未修改 `D:\software\dhsh2` 进程或文件。
+只读；未修改 `F:\tools\dhsh2` 进程或文件。
 
 ## 一、NPC 配置表
 
@@ -144,10 +144,10 @@ set -o pipefail; python .rea/task1_capture_baseline.py 2>&1 | tee .rea/task1_cap
 脚本只启动/关闭自己创建的 `dhsh_client` 进程；成功的客户端调用为：
 
 ```bash
-D:/ai-work-flow/rea-dhsh/client/build/Release/dhsh_client.exe \
-  --shdata D:/software/dhsh/shdata \
-  --cache D:/ai-work-flow/rea-dhsh/client/build/map-cache \
-  --log D:/ai-work-flow/rea-dhsh/.worktrees/chat-npc-replication/client/build/task1-baseline.log
+F:/rea-dhsh/rea-dhsh/client/build/Release/dhsh_client.exe \
+  --shdata F:/tools/dhsh/shdata \
+  --cache F:/rea-dhsh/rea-dhsh/client/build/map-cache \
+  --log F:/rea-dhsh/rea-dhsh/.worktrees/chat-npc-replication/client/build/task1-baseline.log
 ```
 
 客户端由脚本正常关闭，返回码 0；日志含 `SCP chatmain window=new`。真实截图：
@@ -398,7 +398,7 @@ LoadSCP 0x8B0EE0、重排入口 FUN_00401970。原版 549×590 客户区实测�
   `animation` 回归全过；Release `dhsh_client` 构建成功。
   日志 `.rea/task8_green.log`。
 - 真实资源验收：`tools/client_chat_acceptance.py` 驱动 Release 客户端
-  （`D:/software/dhsh2/shdata` 只读）走 open→filter→scroll→pause→
+  （`F:/tools/dhsh2/shdata` 只读）走 open→filter→scroll→pause→
   edit→switch/hide→reopen 全流程，**22/22 通过、exit 0**（几何/样式/
   单窗口/过滤/暂停不跳底/输入条背景+键入文本+下拉实际像素/sink/
   WM_CLOSE/显隐/reopen 文本/退出码/回放计数），截图与明细在

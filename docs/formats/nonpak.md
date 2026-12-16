@@ -1,7 +1,7 @@
 # 非 PAK 资源（sound / font / animation / update.skin）
 
 - 日期：2026-10-23
-- 目标：`D:\software\dhsh\shdata` 下不经过 `*.pak` 的资源（只读）
+- 目标：`F:\tools\dhsh\shdata` 下不经过 `*.pak` 的资源（只读）
 - 工具：`tools/scan_nonpak.py`
 - 清单：`manifests/batches/nonpak-index.json`、`nonpak-index.csv`
 

@@ -4,16 +4,16 @@
 
 ## 项目定位
 
-本目录是《新水浒Q传》（dhsh）客户端资源的逆向分析工作区，目标是识别、提取并解析 `D:\software\dhsh` 下的游戏资源。
+本目录是《新水浒Q传》（dhsh）客户端资源的逆向分析工作区，目标是识别、提取并解析 `F:\tools\dhsh` 下的游戏资源。
 
-- **分析对象（只读）**：`D:\software\dhsh`（约 9.5 GiB）
+- **分析对象（只读）**：`F:\tools\dhsh`（约 11 GiB；当前 `shdata/ver.csv` 为 **1.50.42**，与旧基线 1.50.22 不同，见"环境与工具约定"）
 - **禁止**修改、删除或重命名该目录下的任何文件；所有解包/转码输出写入本目录。
 - 本目录约定：
   - `docs/PLAN.md` — 由简入难的阶段计划（S0–S10）
   - `docs/PROGRESS.md` — 哪些资源已导出/已解析、哪些仍被 codec 或格式阻塞
   - `docs/ROADMAP.md` — 技术路线与原理说明
   - `docs/REA-STATUS.md` — REA/Ghidra 环境检查结果与启用方式
-  - `pak_inventory.json` — 已生成的全量 PAK 叶子资源索引（523,213 条，含 189 个 size=0，约 87 MB）
+  - `pak_inventory.json` — 已生成的全量 PAK 叶子资源索引（523,213 条，含 189 个 size=0，约 87 MB；2026-12-16 换机后当前工作区缺失，可从 `F:\rea-dhsh.zip` 找回）
   - `tools/dhsh/` — PAK 解析、NZ 统计、按类型/扩展名导出 CLI（已可用）
   - `extracted/` — 已导出资源（当前为非 APG 的 type=0 全量 + 样本）
   - `manifests/` — NZ 统计、导出清单（CSV/JSON）
@@ -21,20 +21,22 @@
 
 ## 原生离线客户端
 
-- 原生复刻代码位于 `client/`，当前里程碑是应天府单地图离线探索；设计、任务和交接见 `docs/plans/2026-11-06-native-client-*.md`。
-- 开发工作区为 `.worktrees/native-client`，分支 `feat/native-client`；不要合并或推送，除非用户明确要求。
-- 配置时必须显式提供旧版只读资源和专用缓存，使用 Anaconda Python 注册真实对拍：
+- 原生复刻代码位于 `client/`。当前已实现：应天府单地图离线 M1、协议回放驱动的 NPC/聊天（`NpcSyncDecoder`/`NpcReplayDriver`/`ChatModel`）、`FSChatMain` 聊天窗、主聊天条与原生面板（`MainChatBar`/`MainPanelHost`），以及显式 `--online` 的有限在线聊天（网关登录 → 角色选择 → `0x2005` 图形码/重试 → `0x2002` 重定向 → 游戏服 `0x4004`/`0x300b` → `0x4050`/`0x303f` 聊天）。**实网登录与双向聊天验收仍待完成**；详情见 `docs/PROGRESS.md`、`docs/VERIFY-NATIVE-CLIENT-M1.md` 及 `docs/plans/2026-11-12-chat-npc-replication*.md`、`docs/plans/2026-11-24-online-role-graphkey*.md`。
+- **当前无活动 worktree**：`.worktrees/` 为空，`git worktree list` 只有主工作区 `F:\rea-dhsh\rea-dhsh`（`main`，HEAD `b33f8fd`）。`feat/chat-npc-replication` 已与 main 同点并删除本地分支（远端仍存在）；`wip/main-local-20261126`（`05bc49f`）是 11-26 旧快照，其独有文件 `tools/capture_npc_objects.py`、`manifests/batches/npc-objects*.json` 已回收到工作区。不要合并或推送，除非用户明确要求。
+- 配置时必须显式提供旧版只读资源和专用缓存，使用 Anaconda Python 注册真实对拍（本机 2026-12-16 仅有 Visual Studio 18 2026，无 VS 2022；`client/build` 是旧机缓存，需清理/换新目录后重新 configure）：
 
 ```bash
-DHSH_SHDATA='D:/software/dhsh/shdata' DHSH_MAP_CACHE="$PWD/client/build/map-cache" \
-  cmake -S client -B client/build -G 'Visual Studio 17 2022' -A Win32 \
-  -DPython3_EXECUTABLE='D:/software/anaconda3/python.exe'
-cmake --build client/build --config Release
+DHSH_SHDATA='F:/tools/dhsh/shdata' DHSH_MAP_CACHE="$PWD/client/build/map-cache" \
+  cmake -S client -B client/build -G 'Visual Studio 18 2026' -A Win32 \
+  -DPython3_EXECUTABLE='E:/anaconda3/python.exe'
+cmake --build client/build --config Release --parallel 4
 ctest --test-dir client/build -C Release --output-on-failure
 ```
 
+> 2026-12-16 换机后：旧 `client/build` 的 `CMakeCache.txt` 与生成工程仍指向 `D:/...`，不能直接构建；`client/build/map-cache` 是 1.50.22 旧缓存，需用 `tools/client_map_cache.py` 按当前 1.50.42 数据重新生成；真实资源测试必须在 configure 时带 `DHSH_SHDATA`/`DHSH_MAP_CACHE`。
+
 - `client/README.md` 给出缓存生成、运行、日志和 M1 验收命令；`docs/VERIFY-NATIVE-CLIENT-M1.md` 记录最终实测证据与限制。
-- `D:/software/dhsh2` 是用户可运行、可更新的新版动态参照，不能替换旧版 PAK 基线，也不能关闭或修改其进程。
+- `F:/tools/dhsh2` 是新版动态参照（只读），不能替换只读 PAK 基线，也不能关闭或修改其进程。
 
 ## 执行安全规则（重要）
 
@@ -58,10 +60,10 @@ ctest --test-dir client/build -C Release --output-on-failure
 | 游戏 | 新水浒Q传（内部产品名亦作“大话水浒”） |
 | 引擎 | Hero2D（`Game.exe` 版本信息：Hero2D Application） |
 | 运营 | 搜狐畅游 / 火石软件 |
-| 客户端版本 | 1.50.22（`shdata/conf.ini`、`shdata/ver.csv`；2026-10-21 更新） |
+| 客户端版本 | 原分析基线 1.50.22（2026-10-21 更新）；**2026-12-16 换机后** `F:\tools\dhsh\shdata\ver.csv` 为 **1.50.42** |
 | 官网 | http://dhsh.changyou.com |
 | 更新服 | update.dhsh.changyou.com |
-| 最近更新公告 | 2026-10-21（`shdata/save/update.txt`，版本 1.50.22） |
+| 最近更新公告 | 2026-10-21（`shdata/save/update.txt`，版本 1.50.22；历史基线） |
 
 可执行文件角色（来自版本信息/文件名观测）：
 
@@ -78,7 +80,7 @@ ctest --test-dir client/build -C Release --output-on-failure
 
 ## 目录总览
 
-### 安装根目录 `D:\software\dhsh`
+### 安装根目录 `F:\tools\dhsh`
 
 | 条目 | 大小 | 说明 |
 |---|---:|---|
@@ -198,44 +200,37 @@ struct PakEntry {           // 48 bytes
 
 ## 环境与工具约定
 
-- 工作目录：`D:\ai-work-flow\rea-dhsh`；平台 Windows 10，shell 为 Git Bash。
-- 当前客户端 1.50.22，`shdata/Game.exe` 当前 SHA-256 `7a5e2c08…`；
-  旧分析基线为 `f6bf66d2…`。**注意：Game.exe 可能在每次运行后被启动器/
-  保护组件改写**，磁盘 SHA 不是稳定基线；运行后先执行
+- 工作目录：`F:\rea-dhsh\rea-dhsh`；平台 Windows 11，shell 为 Git Bash。
+- 原分析基线客户端 1.50.22（`Game.exe` SHA-256 `7a5e2c08…`，旧基线 `f6bf66d2…`），对应 `docs/`、`pak_inventory.json` 与既有证据。
+  **2026-12-16 换机后**：只读数据目录改为 `F:\tools\dhsh`，`shdata/ver.csv`/`conf.ini` 为 **1.50.42**，`Game.exe` SHA-256 `1d630706…`。
+  新版本 PAK/资源与 1.50.22 基线可能不同：旧地址/基线结论须先核对差异再沿用，不能直接套用。
+  **注意：Game.exe 可能在每次运行后被启动器/保护组件改写**，磁盘 SHA 不是稳定基线；运行后先执行
   `python tools/snapshot_gameexe.py`，以 `extracted/gameexe-snapshots/`
   中的 pinned 副本和差异报告为准，再判断静态地址是否仍可用。
   静态地址迁移与 overclaim 修正见 `docs/VERIFY-2026-10-23.md`。
-- Python 3.13 可用，但命令名是 `python`；`python3` 是 Windows Store 存根（exit 49），不要使用。
+- Python 3.13 可用（本机 `E:\anaconda3\python.exe`，3.13.9），命令名是 `python`；`python3` 是 Windows Store 存根（exit 49），不要使用。已装 Pillow/numpy/numba/fontTools/Capstone（2026-12-16 复测 `import capstone` 成功，5.0.7）。CMake 位于 `E:\CMake\bin`（v4.3.2）；本机 Visual Studio 为 18 2026（`C:\Program Files\Microsoft Visual Studio\18\Community`），无 VS 2022。
 - 控制台默认 GBK，输出中文时用 `PYTHONIOENCODING=utf-8`，避免乱码；外部 `.ini/.cfg/.txt` 多为 GBK，读取时用 `iconv -f GBK -t UTF-8`。
+- `F:\rea-dhsh.zip`（约 45 GiB，2026-12-08）是旧机整工作区备份（含 `pak_inventory.json`、`extracted/`、`ghidra-proj/` 等 ignored 资产）。Python 标准库 `zipfile` 读取会报 `Corrupt extra field ffff`；需要时用 `unzip`/`7z` 按路径选择性解压，不要整包展开。
 - 已生成 `pak_inventory.json`：按 pak 分组的叶子资源列表，字段 `name/path/offset/size/depth/head`（`offset` 为文件内绝对偏移，`head` 为前 16 字节 hex）。
 - 工具：`tools/dhsh/nz_lzo.py`（NZ 0x0B LZO1X）、`tools/dhsh/nz_lzw10.py`（NZ 0x0A）、`tools/dhsh/formats/a16.py`（A16/CTI）、`tools/dhsh/formats/apg.py`（APG）、`tools/dhsh/formats/pif.py`（PIF）、`tools/dhsh/formats/pg2.py`（PG2）、`tools/dhsh/formats/map.py`（地图侧，含 MSK/core 遮罩 RLE、MAN 位置表与 MLK 跳转记录）、`tools/dhsh/formats/scp.py`（SCP UI）、`tools/dhsh/formats/apci.py`（APCI）、`tools/dhsh/formats/special_jpg.py`（特殊 JPG）；导出器 `tools/export_*.py`（含 `export_core_masks.py`、`export_gal.py`）；地图预览 `tools/map_preview.py`（`--man` 动画首帧、`--links` 跳转框）；MAN/MLK 扫描 `tools/scan_map_anim.py`；非 PAK 索引 `tools/scan_nonpak.py`；APCI entry.a 家族分类 `tools/classify_apci_entry_a.py`；遮罩放置扫描 `tools/scan_core_placements.py`；更新重导 `tools/reexport_changed.py`；Game.exe 漂移快照 `tools/snapshot_gameexe.py`；运行时遮罩复跑 `tools/run_mask_peek.py`（或 `tools/kimi_peek_masks.py`）。
-- Python 依赖：Pillow 11.1.0（图像验证/导出）、Capstone 5.0.7（定点反汇编）、fontTools 4.55.3（字体索引；缺失时仅记录文件信息）；numpy 2.1.3 + numba 0.61.0 为可选依赖，用于 0x0A LZW 的 JIT 加速（缺失时自动回退纯 Python）。
+- Python 依赖（2026-12-16 实测）：Pillow 12.0.0、Capstone 5.0.7（定点反汇编）、fontTools 4.60.1、numpy 2.3.5、numba 0.62.1（后两者为可选 JIT 加速，缺失时自动回退纯 Python）。
 - 格式文档：`docs/formats/nz.md`、`docs/formats/a16-cti.md`、`docs/formats/apg.md`、`docs/formats/pif.md`、`docs/formats/pg2.md`、`docs/formats/map.md`、`docs/formats/scp.md`、`docs/formats/apci.md`、`docs/formats/special-jpg.md`、`docs/formats/nonpak.md`。
-- REA 6.7.0 已注册到 Claude Code（`C:\Users\Administrator\.claude.json`），`claude mcp list`
-  显示 `rea` 已连接；MCP 配置含 `env.GHIDRA_INSTALL_DIR`，本会话已加载 REA 工具。
-  已实测 `open_binary` / `binary_overview` / `close_binary`（launch.exe，Ghidra 12.1.2）。
-  详见 `docs/REA-STATUS.md`。
-- Ghidra 12.1.2 已安装于 `D:\software\ghidra_12.1.2_PUBLIC`；REA 原生分析可直接使用，
-  会话快照放在 `.rea/`。CLI 备用方式：
-  `GHIDRA_INSTALL_DIR="D:/software/ghidra_12.1.2_PUBLIC" npx -y rea-agents@6.7.0 <command>`。
-- 当前 SHA 的 pinned Ghidra 项目：`ghidra-proj/dhsh-7a5e`（程序
-  `Game-7a5e…exe`，由 `analyzeHeadless` 导入快照）。批量查询：
-  `GHIDRA_PROJ_NAME=dhsh-7a5e GHIDRA_PROGRAM=Game-7a5e…exe python tools/kimi_ghidra_batch.py cmd.json`
-  （Git Bash 下需 `MSYS_NO_PATHCONV=1`，程序名不要带前导 `/`）。
+- Ghidra 12.2 已安装于 `E:\ghidra_12.2_PUBLIC`（2026-12-16 换机后重装；REA 7.1.0 要求 Ghidra ≥12.2 + JDK 25+），JDK 25（Temurin 25.0.5.1+2）位于 `E:\Java\jdk-25.0.5.1+2`；`support/launch.properties` 已设 `JAVA_HOME_OVERRIDE`，用户环境变量 `JAVA_HOME`/`GHIDRA_INSTALL_DIR` 已设，`E:\Java\jdk-25.0.5.1+2\bin` 已加入用户 PATH。REA 7.1.0 的 `rea` MCP 已在 `C:\Users\qx\.claude.json` 注册并带 `env`（`GHIDRA_INSTALL_DIR`/`JAVA_HOME`）；`rea doctor --provider ghidra` 全部 healthy。修改 env 后需重启 Claude Code 才会生效。旧 pinned 项目 `ghidra-proj/dhsh-7a5e` 未迁移；详见 `docs/REA-STATUS.md`。
+  Git Bash 下需 `MSYS_NO_PATHCONV=1`，程序名不要带前导 `/`。
 
 ## Git 管理
 
 - 远程：`git@github.com:qx9575/rea-dhsh.git`（`origin`，分支 `main`）
-- SSH key：`C:/Users/Administrator/.ssh/id_rsa_qx/id_rsa`，已写入本仓库本地配置：
+- SSH key：`C:/Users/qx/.ssh/id_rsa`（2026-12-16 换机后更新），已写入本仓库本地配置：
 
 ```text
-core.sshCommand = ssh -i C:/Users/Administrator/.ssh/id_rsa_qx/id_rsa -o IdentitiesOnly=yes -o BatchMode=yes
+core.sshCommand = ssh -i C:/Users/qx/.ssh/id_rsa -o IdentitiesOnly=yes -o BatchMode=yes
 ```
 
 - 已忽略（不提交）：`extracted/`、`pak_inventory.json`、`.rea/`、`.claude/`、`__pycache__/`、`*.log`
 - 提交内容：`docs/`、`tools/`、`manifests/`、`CLAUDE.md`、`.gitignore`、`.vscode/settings.json`
 - 常用命令：`git status` → `git add .` → `git commit -m "..."` → `git push`
-- 不要把 `D:\software\dhsh` 原始资源或 `extracted/` 大文件加入 Git；大文件需要版本化时使用 Git LFS 或外部存储。
+- 不要把 `F:\tools\dhsh` 原始资源或 `extracted/` 大文件加入 Git；大文件需要版本化时使用 Git LFS 或外部存储。
 
 ## 下一步建议
 
@@ -248,7 +243,7 @@ core.sshCommand = ssh -i C:/Users/Administrator/.ssh/id_rsa_qx/id_rsa -o Identit
 ## 重要约束
 
 - 分析结论必须区分“观察到的字节/结构”与“推断”；不要把猜测写成格式定论。
-- 不运行旧版游戏或其保护组件；静态分析优先。新版 `D:\software\dhsh2` 仅在用户明确提供运行实例时做只读动态对照，不启动、关闭或修改它。
-- `D:\software\dhsh` 为只读目标，任何写操作限制在 `D:\ai-work-flow\rea-dhsh`。
+- 不运行旧版游戏或其保护组件；静态分析优先。新版参照 `F:\tools\dhsh2` 仅在用户明确提供运行实例时做只读动态对照，不启动、关闭或修改它。
+- `F:\tools\dhsh` 为只读目标，任何写操作限制在 `F:\rea-dhsh\rea-dhsh`。
 - **导出资源不要带版本号/SHA**：解压/转码产物按 PAK 内原始路径命名；版本或
   SHA 只写在 JSON 字段、分析专用目录/清单中，避免干扰复刻。

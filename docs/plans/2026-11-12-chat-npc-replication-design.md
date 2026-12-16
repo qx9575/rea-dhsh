@@ -166,9 +166,9 @@ NPC 帧头偏移和实体位置在统一绘制锚点中处理，不逐 NPC 修�
 
 ## 9. 安全与版本约束
 
-- `D:\software\dhsh` 只读，所有输出写入本仓库。
+- `F:\tools\dhsh` 只读，所有输出写入本仓库。
 - 不运行旧版游戏或保护组件；不加载原 EXE/保护 DLL 作为复刻运行时。
-- 不启动、关闭或修改 `D:\software\dhsh2` 的参照进程。
+- 不启动、关闭或修改 `F:\tools\dhsh2` 的参照进程。
 - 保留当前未提交工作，不自行提交或推送。
 - 工具优先复用 `tools/dhsh`、`tools/art_pipeline`、现有 SCP/APG/NZ 解析器和
   `tools/kimi_msg_*`；只逆向尚缺失的语义。

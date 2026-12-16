@@ -1,10 +1,10 @@
 # 资源解包进度
 
-- 更新：2026-11-11
-- 数据源：`D:\software\dhsh`（新水浒Q传 **1.50.22**，2026-10-21 更新）
-- 基线：`pak_inventory.json`（**523,213 条索引，含 189 个 size=0；非空 523,024**）；
-  `Game.exe` 当前 SHA-256 `7a5e2c08…`（旧基线 `f6bf66d2…`）
-- 工具：`tools/dhsh/`（PAK 解析、NZ 统计、按类型/扩展名导出）
+- 更新：2026-12-16（换机后；主线进展补记至 2026-11-26，见下方新增章节）
+- 数据源：`F:\tools\dhsh`（新水浒Q传 **1.50.42**，2026-12-16 换机后；旧分析基线为 1.50.22，2026-10-21 更新）
+- 基线：`pak_inventory.json`（**523,213 条索引，含 189 个 size=0；非空 523,024**；换机后工作区缺失，可从 `F:\rea-dhsh.zip` 找回）；
+  `Game.exe` 旧基线 SHA-256 `7a5e2c08…`（更早 `f6bf66d2…`），当前 `F:\tools\dhsh\shdata\Game.exe` 为 `1d630706…`（1.50.42）。既有证据/地址按旧版建立，沿用前须先核对版本差异。
+- 工具：`tools/`（2026-12-16 已从 HEAD 恢复到工作区；`tools/dhsh/` 为 PAK 解析、NZ 统计、按类型/扩展名导出）
 - 格式文档：`docs/formats/nz.md`、`docs/formats/a16-cti.md`、`docs/formats/apg.md`、`docs/formats/pif.md`、`docs/formats/pg2.md`、`docs/formats/special-jpg.md`、`docs/formats/map.md`、`docs/formats/scp.md`、`docs/formats/apci.md`、`docs/formats/nonpak.md`
 
 ## 原生离线客户端 M1（2026-11-11）
@@ -13,7 +13,32 @@
 - 真实 PAK 子系统验收覆盖出生点、可达/阻挡/非连通点击、八方向 Walk/Idle 帧播放、NPC/MAN、core 最终渲染像素和原 Lua 回调。真实 Release App 验收通过 `--acceptance` 诊断模式执行原 `OnShowPolicy`，并完成 UI/地图仲裁、寻路、相机拖动和正常退出。
 - 最终 Release CTest **27/27 PASS、0 failed、M1 两项均未 SKIP**；Debug 为 **26 PASS + 1 个 Release-only SKIP**。Release ASan 完整 M1 驱动退出 0，七类原 PAK 前后 SHA-256 一致。
 - 验收修复了 `ScpWindow::build_node` 在控件数组扩容后使用失效父引用导致的 heap-use-after-free；新增扩容回归，修复前 ASan RED、修复后 GREEN，普通 Release 完整驱动连续 10/10 通过。
-- 正常模式不加载公告；完整 Lua include、公告图片按需加载、完整 NPC 放置和在线功能仍不属于当前实现。详细命令、输出、截图和限制见 `docs/VERIFY-NATIVE-CLIENT-M1.md`。
+- 正常模式不加载公告；完整 Lua include、公告图片按需加载、完整 NPC 放置等仍有限制（2026-11-26 更新：`--online` 有限在线聊天、协议驱动 NPC 回放与主聊天条/原生面板已接入，见下节；实网验收仍待）。详细命令、输出、截图和限制见 `docs/VERIFY-NATIVE-CLIENT-M1.md`。
+
+## 客户端新一轮进展（2026-11-12 → 2026-11-26，HEAD b33f8fd）
+
+> 本节整理自 git 历史与既有 docs；“代码已接入/单测已覆盖”不等于实网验收通过，未落档项已明确标注。
+
+### 协议回放、NPC 与聊天窗（11-12..11-23）
+
+- 光标/点击标记：`ce064ab`（`render/ClickStar.h`、`SoftwareRenderer`、`Win32Window`）；点击环原资源仍属未闭合项（`docs/plans/2026-11-11-cursor-click-effect-handoff.md`）。
+- DHR1 脱敏协议回放：`0017ca1`（`ProtocolReplay.*`、`DecodedMessage.h`、`tools/export_protocol_replay.py`、`test_protocol_replay.cpp`）。
+- NPC 同步/回放：`5e3ce55`（短版 s2c `0x301e` NPC upsert → `WorldObjectStore`）、`0dcf6d9`（帧锚点 `(160-APG.x, 210-APG.y)`，移除 `10009` 测试 NPC）、`627365c`（`NpcReplayDriver`、`NpcRoster`）；回放驱动 NPC 已接入，NPC 移动/刷新与 `0x3030` 删除命令仍未闭合（`docs/VERIFY-2026-11-12-npc-hud-runtime.md` §11）。
+- 聊天：`6b0e93e`（`ChatModel`/`0x303f` 解码）、`57800a2`（频道 1 真实脱敏 golden）、`a3221f5`（通用 SCP 控件 ComboBox/ListViewEx/RichEdit）、`6d36682`+`326cae3`（FSChatMain 分离聊天窗 549×590 重建、滚动保留）。
+- 未闭合/限制：`0x300a/0x302f/0x301f/0x30a0/0x300d` 语义、NPC 方向 0..7 样本、重叠/世界 NPC 全量替换、聊天窗底栏 quirk 等（`docs/formats/net-protocol.md`、上述 VERIFY 文档）。
+
+### 在线聊天模式 `--online`（11-23..11-25，代码与 loopback 测试已接入）
+
+- 入口与凭据：`2b0c18b`（`--online`、`OnlineCredentials.*`、`OnlineChatWorker.*`）；`4d5c9d5`（角色选择/图形码对话框）。
+- 会话与协议：`0e232d6`（`GameCrypto.*`）、`6422a31`（`Win32TcpStream.*`）、`966740d`（`GameSession.*`）、`53030c2`（`0x1000` 认证序列化）、`ae94235`/`9990f56`（`0x4050`/`0x303f` 在线聊天）、`08ce53e`+`e12d6df`（`0x2005` 图形码 96×32 RGB565 XOR 解码、`0x1002` 提交）、`ffa87fd`/`1cbca9e`/`bdebf71`（超时保留帧状态、`0x2000` 角色记录、`0x2001`+新 `0x2005` 重试挑战）。
+- 11-25 游戏服登录修正：`e59f42c`（`0x4004` 头版本字段）、`2a4e07b`（首帧必须 `0x300b` ack，`0x3042` 等 fail closed）、`4ad52e2`（初始化 `0x4022×2`/`0x40d0×4(7/2/1/3)`/`0x4665` 字段偏移）、`2b9de4f`（序号由凭据派生）、`58def6f`（`0x4004` 凭据块 `+0x33` = 所选角色名）、`39d9675`、`66495da`（单帧上限 16384）。
+- 单测/loopback：`test_game_crypto`、`test_game_session`、`test_graphkey`、`test_online_credentials`、`test_chat`；`--online` 与 `--replay` 互斥，失败退出 2 且不回退 replay（`client/README.md`）。
+- **待验收/未闭合**：复刻端真实账号登录 + 第二原客户端双向聊天（`docs/plans/2026-11-24-online-role-graphkey.md` Task 5）；`docs/VERIFY-NATIVE-CLIENT-M1.md` 仍写“实网待验收”；11-25 六个提交的协议结论尚未同步回 `docs/formats/net-protocol.md`（该文档 §4/§8 仍保留旧“0x300b 未复现”等表述）；`0x3007` 换服窗口、`0x1500` CSV 7 列实证、`0x461c`/`0x463a`/`0x4631`/`0x4210` 动态字段等仍未闭合。
+
+### 主聊天条与原生面板（11-26 `b33f8fd`）
+
+- 代码：`platform/MainChatBar.*`（绑定 `bar.scp` input_mes/频道下拉，离线仅本地预览）、`platform/MainPanelHost.*`（chat_revert/chat_font_choose/chat_face/body/home_btnlist/team_worldteam/sys_smallmap_win/sys_map/newhelp 等面板与关闭/快捷栏切换）、`App.cpp` 接线；`test_scp_ui.cpp` 新增大量真实资源 UI 测试。
+- 文档缺口：该提交未新增对应 `docs/VERIFY-*` 记录，Task 9–12 验收未落档；需补写。
 
 ## 最新突破
 
@@ -713,7 +738,7 @@ python ../tools/export_gif.py --sample 10 --seed 1 \
   --out ../extracted/_batches/gif-b0 --manifest ../manifests/batches/gif-b0.csv
 python ../tools/export_gif.py --sample 50 --seed 2 \
   --out ../extracted/_batches/gif-b1 --manifest ../manifests/batches/gif-b1.csv
-python ../tools/export_gif.py --root "anim=D:/software/dhsh/shdata/animation" --all \
+python ../tools/export_gif.py --root "anim=F:/tools/dhsh/shdata/animation" --all \
   --out ../extracted/_batches/gif-anim --manifest ../manifests/batches/gif-anim.csv
 # 地图侧文件扫描与 CEL 导出
 python ../tools/scan_maps.py --jobs 8 --out ../manifests/batches/map-scan.json

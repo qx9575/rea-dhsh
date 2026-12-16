@@ -8,18 +8,18 @@
 
 技术栈：C++20、CMake、Win32/D3D11；CPU 合成画面，D3D11 只负责显示。原 Lua/SCP/CSV/PAK 尽量原样复用，C++ 按反汇编和 Python 参考实现移植。
 
-禁止改变边界：不加载原 EXE/保护 DLL，不联网，不运行游戏作为实现依赖，不修改 `D:\software\dhsh`。真实资源只读；缓存和截图只写构建目录。M1 尚未完成，当前不能称为完整可玩客户端。
+禁止改变边界：不加载原 EXE/保护 DLL，不联网，不运行游戏作为实现依赖，不修改 `F:\tools\dhsh`。真实资源只读；缓存和截图只写构建目录。M1 尚未完成，当前不能称为完整可玩客户端。
 
 ## 2. 工作区与版本
 
-- 主工程：`D:\ai-work-flow\rea-dhsh`
-- 开发工作区：`D:\ai-work-flow\rea-dhsh\.worktrees\native-client`
+- 主工程：`F:\rea-dhsh\rea-dhsh`
+- 开发工作区：`F:\rea-dhsh\rea-dhsh\.worktrees\native-client`
 - 分支：`feat/native-client`
 - 本轮交接前 HEAD：`7c3d882`（`docs: hand off native client milestone progress`）；本轮提交后以 `git log -1 --oneline` 为准。
 - 设计与 18 任务计划：`docs/plans/2026-11-06-native-client-design.md`、`docs/plans/2026-11-06-native-client.md`
 - 新代码均在 `client/`；验证工具在 `tools/`。
-- 旧版只读基线：`D:\software\dhsh`
-- 用户已启动的更新版：`D:\software\dhsh2`，只用于新版动态对比，不能静默替换旧版 PAK 基线。
+- 旧版只读基线：`F:\tools\dhsh`
+- 用户已启动的更新版：`F:\tools\dhsh2`，只用于新版动态对比，不能静默替换旧版 PAK 基线。
 - `D:\tmp` 资料索引：`docs/analysis-artifacts.md`。
 
 ## 3. 阶段进度
@@ -106,17 +106,17 @@ Task 12 的指定质量修复已经闭合；不要把此表述扩展为其他小
 
 ## 6. 构建、测试与运行
 
-在 `D:/ai-work-flow/rea-dhsh/.worktrees/native-client` 执行：
+在 `F:/rea-dhsh/rea-dhsh/.worktrees/native-client` 执行：
 
 ```bash
-DHSH_SHDATA='D:/software/dhsh/shdata' \
-DHSH_MAP_CACHE='D:/ai-work-flow/rea-dhsh/.worktrees/native-client/client/build/map-cache' \
-'D:/software/CMake/bin/cmake.exe' -S client -B client/build \
+DHSH_SHDATA='F:/tools/dhsh/shdata' \
+DHSH_MAP_CACHE='F:/rea-dhsh/rea-dhsh/.worktrees/native-client/client/build/map-cache' \
+'E:/CMake/bin/cmake.exe' -S client -B client/build \
   -G "Visual Studio 17 2022" -A Win32 \
-  -DPython3_EXECUTABLE='D:/software/anaconda3/python.exe'
+  -DPython3_EXECUTABLE='E:/anaconda3/python.exe'
 
-'D:/software/CMake/bin/cmake.exe' --build client/build --config Debug
-'D:/software/CMake/bin/ctest.exe' --test-dir client/build -C Debug --output-on-failure
+'E:/CMake/bin/cmake.exe' --build client/build --config Debug
+'E:/CMake/bin/ctest.exe' --test-dir client/build -C Debug --output-on-failure
 ```
 
 CMake 默认找到的 Python 可能缺少 NumPy/Pillow，所以显式使用 Anaconda。真实资源测试只有在对应环境变量和资源存在时注册；配置日志会明确说明，不能把少量合成测试通过误写成全部真实测试通过。
@@ -124,8 +124,8 @@ CMake 默认找到的 Python 可能缺少 NumPy/Pillow，所以显式使用 Anac
 若缓存不存在，只生成选定应天府背景：
 
 ```bash
-'D:/software/anaconda3/python.exe' tools/client_map_cache.py \
-  --shdata 'D:/software/dhsh/shdata' \
+'E:/anaconda3/python.exe' tools/client_map_cache.py \
+  --shdata 'F:/tools/dhsh/shdata' \
   --map YingTianFu \
   --cache client/build/map-cache --png-level 1
 ```
@@ -134,7 +134,7 @@ CMake 默认找到的 Python 可能缺少 NumPy/Pillow，所以显式使用 Anac
 
 ```bash
 client/build/Debug/dhsh_client.exe \
-  --shdata 'D:/software/dhsh/shdata' \
+  --shdata 'F:/tools/dhsh/shdata' \
   --map YingTianFu \
   --cache client/build/map-cache
 ```
@@ -142,10 +142,10 @@ client/build/Debug/dhsh_client.exe \
 最终 25 秒自动窗口烟测：
 
 ```bash
-'D:/software/anaconda3/python.exe' tools/client_window_smoke.py \
-  --client 'D:/ai-work-flow/rea-dhsh/.worktrees/native-client/client/build/Debug/dhsh_client.exe' \
-  --shdata 'D:/software/dhsh/shdata' \
-  --cache 'D:/ai-work-flow/rea-dhsh/.worktrees/native-client/client/build/map-cache' \
+'E:/anaconda3/python.exe' tools/client_window_smoke.py \
+  --client 'F:/rea-dhsh/rea-dhsh/.worktrees/native-client/client/build/Debug/dhsh_client.exe' \
+  --shdata 'F:/tools/dhsh/shdata' \
+  --cache 'F:/rea-dhsh/rea-dhsh/.worktrees/native-client/client/build/map-cache' \
   --sample-seconds 25
 ```
 
@@ -162,13 +162,13 @@ client/build/Debug/dhsh_client.exe \
 Claude CLI 可用于小组只读复审：
 
 ```bash
-'C:/Users/Administrator/.local/bin/claude.exe' -p \
+'C:/Users/qx/.local/bin/claude.exe' -p \
   --model 'deepseek-v4-flash[1m]' --effort max \
   --permission-mode default --tools 'Read,Grep' \
   --no-session-persistence --output-format text "具体小组审查任务"
 ```
 
-本轮三组并行审查均超时，随后单独的小组审查成功返回。后续一次只审一个小组，不做宽泛审查，不把超时记为 PASS。外部 CLI 不负责构建、测试和 git；主代理必须验证。其配置位于 `C:\Users\Administrator\.claude\settings.json`，含认证信息，不打印或传播。
+本轮三组并行审查均超时，随后单独的小组审查成功返回。后续一次只审一个小组，不做宽泛审查，不把超时记为 PASS。外部 CLI 不负责构建、测试和 git；主代理必须验证。其配置位于 `C:\Users\qx\.claude\settings.json`，含认证信息，不打印或传播。
 
 ## 8. 关键提交
 

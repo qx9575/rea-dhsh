@@ -1,6 +1,6 @@
 # 资源分析阶段计划（由简入难）
 
-- 目标：`D:\software\dhsh`（新水浒Q传 1.50.20）
+- 目标：`F:\tools\dhsh`（新水浒Q传 1.50.20）
 - 原则：**先做不需要破解压缩、格式标准或纯文本的资源**；每一阶段都能独立产出，不把全部工作压在一个未知 codec 上。
 - 配套进度：`docs/PROGRESS.md`
 - 技术细节：`docs/ROADMAP.md`
@@ -73,7 +73,7 @@ python -m dhsh extract --out ../extracted/_batches/s3-a16-b0 \
 - `tools/dhsh/`：PAK 解析、NZ 头解析、统计与导出 CLI。
 - `manifests/nz-stats.json` / `nz-summary.csv`：523,212 个叶子的类型与大小统计。
 - `pak_inventory.json`：全量路径索引。
-- REA 6.7.0 + Ghidra 12.1.2 可用（见 `docs/REA-STATUS.md`）。
+- REA 7.1.0 + Ghidra 12.2 可用（见 `docs/REA-STATUS.md`）。
 
 验收：45 个 `.pak` 中，41 个顶层（40 个 PAKF + `perinfo.pak` APCI）+ 4 个更新补丁包；
 40 个 PAKF 共 523,212 个叶子；`perinfo.pak` 单独记录为 APCI。

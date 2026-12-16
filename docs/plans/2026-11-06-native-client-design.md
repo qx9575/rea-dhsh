@@ -62,7 +62,7 @@ Win32 应用壳 / 主循环 / 输入 / 音频
        PAK / NZ / APG / MAP 等资源层
                   │
                   ▼
-        只读访问 D:\software\dhsh
+        只读访问 F:\tools\dhsh
 ```
 
 ### 2.1 模块职责

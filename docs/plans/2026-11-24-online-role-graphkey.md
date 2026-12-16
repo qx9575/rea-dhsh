@@ -28,8 +28,8 @@
 **Step 2: 运行回归**
 
 ```bash
-"D:/software/CMake/bin/ctest.exe" --test-dir client/build -C Debug -R '^(online_credentials|game_session|game_crypto|chat|protocol_replay|scp_ui|smoke)$' --output-on-failure
-"D:/software/CMake/bin/ctest.exe" --test-dir client/build -C Release -R '^(online_credentials|game_session|game_crypto|chat|protocol_replay|scp_ui|smoke)$' --output-on-failure
+"E:/CMake/bin/ctest.exe" --test-dir client/build -C Debug -R '^(online_credentials|game_session|game_crypto|chat|protocol_replay|scp_ui|smoke)$' --output-on-failure
+"E:/CMake/bin/ctest.exe" --test-dir client/build -C Release -R '^(online_credentials|game_session|game_crypto|chat|protocol_replay|scp_ui|smoke)$' --output-on-failure
 ```
 
 Expected: 两个配置均 7/7 通过。
@@ -58,7 +58,7 @@ git commit -m "fix(network): preserve framed reads across polling timeouts"
 **Step 2: 运行测试确认 RED**
 
 ```bash
-"D:/software/CMake/bin/cmake.exe" --build client/build --config Debug --target dhsh_test_game_session
+"E:/CMake/bin/cmake.exe" --build client/build --config Debug --target dhsh_test_game_session
 client/build/tests/Debug/dhsh_test_game_session.exe
 ```
 
@@ -103,8 +103,8 @@ API 返回结构化的 RGBA 像素、宽、高和脱敏错误；限制分配大�
 **Step 4: 运行双配置测试**
 
 ```bash
-"D:/software/CMake/bin/ctest.exe" --test-dir client/build -C Debug -R '^(graphkey|game_session)$' --output-on-failure
-"D:/software/CMake/bin/ctest.exe" --test-dir client/build -C Release -R '^(graphkey|game_session)$' --output-on-failure
+"E:/CMake/bin/ctest.exe" --test-dir client/build -C Debug -R '^(graphkey|game_session)$' --output-on-failure
+"E:/CMake/bin/ctest.exe" --test-dir client/build -C Release -R '^(graphkey|game_session)$' --output-on-failure
 ```
 
 Expected: 全部通过，真实 `.rea` 图片与原版截图一致。

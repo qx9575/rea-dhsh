@@ -794,7 +794,9 @@ void test_map_scene_entity_masks_match_undiagnostic_rendering() {
     dhsh::Entity non_intersecting({11, 20}, dhsh::Direction::down);
     non_intersecting.set_animation(dhsh::EntityState::idle, dhsh::Direction::down,
         dhsh::AnimationClip({dhsh::AnimationFrame{
-            solid_image(1, 1, 120, 120, 120), 30, 10, 80}}));
+            // frame_origin = position - anchor: keep the covered logical cell
+            // at (11,20) while drawing the disjoint sprite far away at (41,30).
+            solid_image(1, 1, 120, 120, 120), -30, -10, 80}}));
     scene.add_npc(std::move(non_intersecting));
 
     dhsh::SoftwareRenderer plain(64, 48);

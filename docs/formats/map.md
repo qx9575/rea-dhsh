@@ -1,7 +1,7 @@
 # 地图侧文件格式（MAP / CEL / MAN / MSK / core / MLK）
 
 - 日期：2026-10-23
-- 目标：`D:\software\dhsh\shdata\Game.exe`
+- 目标：`F:\tools\dhsh\shdata\Game.exe`
   SHA-256 **`7a5e2c085ac79557ca104a2917e06f1a7e5f2827e4b68753bbaf1c754a4e78dc`**
   （2026-10-21 客户端更新；旧分析基线 `f6bf66d2…`）。**注意：Game.exe 可能在
   每次运行后被启动器/保护组件改写；运行后先跑 `tools/snapshot_gameexe.py`，

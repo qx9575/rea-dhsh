@@ -1,7 +1,7 @@
 # perinfo.pak / APCI 容器（已解析）
 
 - 日期：2026-10-20
-- 目标：`D:\software\dhsh\shdata\perinfo.pak`（7,808,665 字节，
+- 目标：`F:\tools\dhsh\shdata\perinfo.pak`（7,808,665 字节，
   SHA-256 `bf7e0e9f5456d3c9…`）；代码证据来自
   `shdata\Game.exe`（SHA-256 `f6bf66d2…16be9`）
 - 实现：`tools/dhsh/formats/apci.py`、`tools/export_apci.py`

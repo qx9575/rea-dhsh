@@ -1,6 +1,6 @@
 # Lua 运行时与宿主 ABI（静态证据）
 
-- 分析对象：`D:\software\dhsh\shdata\Game.exe`
+- 分析对象：`F:\tools\dhsh\shdata\Game.exe`
 - 基线 SHA-256：`7a5e2c085ac79557ca104a2917e06f1a7e5f2827e4b68753bbaf1c754a4e78dc`
 - 分析副本：`extracted/gameexe-snapshots/Game-7a5e2c08…exe`
 - Ghidra 项目：`ghidra-proj/dhsh-7a5e`（程序 `Game-7a5e…exe`）

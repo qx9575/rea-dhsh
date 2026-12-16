@@ -12,7 +12,7 @@
 
 **Tech Stack:** C++20、Win32、CMake/CTest、现有原生测试与 Python 窗口验收驱动。
 
-参考设计：`docs/plans/2026-11-11-input-occlusion-fix-design.md`。全程使用 `D:/software/dhsh/shdata` 只读资源，不加载原 EXE/保护 DLL，不修改运行中的游戏。
+参考设计：`docs/plans/2026-11-11-input-occlusion-fix-design.md`。全程使用 `F:/tools/dhsh/shdata` 只读资源，不加载原 EXE/保护 DLL，不修改运行中的游戏。
 
 ---
 

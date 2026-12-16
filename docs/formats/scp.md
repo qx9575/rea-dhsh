@@ -1,7 +1,7 @@
 # SCP UI 脚本
 
 - 日期：2026-10-23
-- 目标：`D:\software\dhsh\shdata\Game.exe`
+- 目标：`F:\tools\dhsh\shdata\Game.exe`
   SHA-256 **`7a5e2c085ac79557ca104a2917e06f1a7e5f2827e4b68753bbaf1c754a4e78dc`**
   （2026-10-21 更新；旧基线 `f6bf66d2…`）
 - 当前实现：`tools/dhsh/formats/scp.py`、`tools/scan_scp.py`、`tools/export_scp_json.py`

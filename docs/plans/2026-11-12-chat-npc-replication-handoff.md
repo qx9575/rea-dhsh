@@ -19,12 +19,12 @@
 
 ## 环境与安全
 
-- 主工作区历史路径根：`D:\ai-work-flow\rea-dhsh`，分支 `main`；第三节的
+- 主工作区历史路径根：`F:\rea-dhsh\rea-dhsh`，分支 `main`；第三节的
   旧构建命令、旧截图和旧工具相对路径均以此目录为根。
-- 当前执行 worktree：`D:\ai-work-flow\rea-dhsh\.worktrees\chat-npc-replication`。
+- 当前执行 worktree：`F:\rea-dhsh\rea-dhsh\.worktrees\chat-npc-replication`。
   Task 1 视觉基线使用主工作区现有 Release 捕获，worktree 自身 Debug 已构建。
-- 旧版资源只读：`D:\software\dhsh`；禁止修改/删除/重命名。
-- 运行中的参照客户端：`D:\software\dhsh2\shdata\Game.exe`，
+- 旧版资源只读：`F:\tools\dhsh`；禁止修改/删除/重命名。
+- 运行中的参照客户端：`F:\tools\dhsh2\shdata\Game.exe`，
   PID 28816，版本 1.50.29，SHA
   `1c0704f9e31c21205accdf41e0c269340795022c3b7770c1bc8dcbb80dd96619`。
   **只读分析，不启动/关闭/修改其进程。**
@@ -172,12 +172,12 @@ M client/src/scene/MapScene.cpp/.h
 
 ### 主工作区历史记录
 
-以下是主工作区历史命令，所有相对路径以 `D:/ai-work-flow/rea-dhsh` 为根，
+以下是主工作区历史命令，所有相对路径以 `F:/rea-dhsh/rea-dhsh` 为根，
 不要从当前 worktree 查找这些旧二进制或截图：
 
 ```bash
 cmake --build client/build --config Release --target dhsh_client
-client/build/Release/dhsh_client.exe --shdata D:/software/dhsh/shdata \
+client/build/Release/dhsh_client.exe --shdata F:/tools/dhsh/shdata \
   --cache client/build/map-cache --log client/build/startup.log
 ```
 
@@ -196,7 +196,7 @@ client/build/Release/dhsh_client.exe --shdata D:/software/dhsh/shdata \
 
 - 当前执行根为 `.worktrees/chat-npc-replication`；worktree 自身 Debug 已构建。
 - Task 1 视觉基线使用主工作区现有
-  `D:/ai-work-flow/rea-dhsh/client/build/Release/dhsh_client.exe` 捕获。
+  `F:/rea-dhsh/rea-dhsh/client/build/Release/dhsh_client.exe` 捕获。
 - Task 1 新截图 `.rea/task1_baseline_main.png`、`.rea/task1_baseline_chat.png`
   均相对当前 worktree，不与上述主工作区历史截图混用。
 

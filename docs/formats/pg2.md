@@ -1,7 +1,7 @@
 # PG2 图像容器
 
 - 日期：2026-10-20
-- 目标：`D:\software\dhsh\shdata\Game.exe`
+- 目标：`F:\tools\dhsh\shdata\Game.exe`
   SHA-256 `f6bf66d24a3523bb6a30541589fabea36bbceec84355463d8e2c99e3b7f16be9`
 - 当前实现：`tools/dhsh/formats/pg2.py`、`tools/export_pg2.py`
 - 状态：**结构已解析；150 个文件 / 1,606 帧全部导出为 PNG（0 错误）；

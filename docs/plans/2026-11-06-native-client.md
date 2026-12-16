@@ -13,8 +13,8 @@
 ## 执行约定
 
 - 在独立 worktree 中执行，例如 `.worktrees/native-client`，不污染当前资源分析工作区。
-- 原始目录 `D:\software\dhsh` 始终只读；不运行原游戏或保护组件。
-- 所有默认单元测试使用合成字节或测试时生成的小样本；真实 PAK 回归通过 `DHSH_SHDATA=D:/software/dhsh/shdata` 显式启用，大文件不提交 Git。
+- 原始目录 `F:\tools\dhsh` 始终只读；不运行原游戏或保护组件。
+- 所有默认单元测试使用合成字节或测试时生成的小样本；真实 PAK 回归通过 `DHSH_SHDATA=F:/tools/dhsh/shdata` 显式启用，大文件不提交 Git。
 - 每个任务按 RED → GREEN → 回归 → 提交执行。测试未红不能写实现，测试未绿不能提交。
 - 下列构建命令假定机器已有 Visual Studio 2022 和 CMake；执行前先运行 `cmake --version` 和 `where cl`。若生成器不同，只替换生成器，不改变交付范围。
 - 通用配置命令：
@@ -388,7 +388,7 @@ Expected: 编译失败，视口换算不存在。
 **Step 4: 验证 GREEN 与真实场景窗口**
 
 Run: `ctest --test-dir client/build -C Debug -R viewport --output-on-failure`
-Expected: 全部 PASS；`dhsh_client.exe --shdata D:/software/dhsh/shdata --map YingTianFu` 显示可滚动/缩放的应天府，无 Python 进程依赖。
+Expected: 全部 PASS；`dhsh_client.exe --shdata F:/tools/dhsh/shdata --map YingTianFu` 显示可滚动/缩放的应天府，无 Python 进程依赖。
 
 **Step 5: 提交**
 
@@ -708,7 +708,7 @@ Expected: 所有非 SKIP 测试 PASS，真实 PAK 验收未 SKIP。人工运行 
 
 **Step 4: 更新文档并检查交付**
 
-`VERIFY-NATIVE-CLIENT-M1.md` 记录命令、实际输出、未决项和证据；`CLAUDE.md` 增加 `client/` 定位与构建入口；`docs/PROGRESS.md` 增加 M1 真实状态。运行 `git diff --check`，确认没有写入 `D:\software\dhsh`，也没有提交缓存或原资源。
+`VERIFY-NATIVE-CLIENT-M1.md` 记录命令、实际输出、未决项和证据；`CLAUDE.md` 增加 `client/` 定位与构建入口；`docs/PROGRESS.md` 增加 M1 真实状态。运行 `git diff --check`，确认没有写入 `F:\tools\dhsh`，也没有提交缓存或原资源。
 
 **Step 5: 提交**
 

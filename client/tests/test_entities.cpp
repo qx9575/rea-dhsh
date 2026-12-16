@@ -996,7 +996,9 @@ int real_main(const std::filesystem::path& shdata,
     if (screenshot.has_value()) {
         write_ppm(*screenshot, renderer.target());
     }
-    check(viewport_hash == 0xa200d645cfe3166cULL,
+    // 1.50.42 baseline: YingTianFu background changed from YingTianFu_10Year.jpg
+    // to YingTianFu_XiaXue.jpg (old 1.50.22 hash was 0xa200d645cfe3166c).
+    check(viewport_hash == 0x7419ee271a20ca1cULL,
         "final production entity viewport pixels differ from the verified baseline: "
             + std::to_string(viewport_hash));
 

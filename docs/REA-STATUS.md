@@ -1,73 +1,82 @@
 # REA 状态检查
 
-- 检查时间：2026-10-19
-- 检查对象：REA 6.7.0（`rea-agents@6.7.0`）
+- 检查时间：2026-12-16（换机后）
+- 检查对象：REA 7.1.0（`rea-agents@7.1.0`，npx 缓存安装）
 
 ## 结论
 
 | 项目 | 状态 |
 |---|---|
-| REA MCP 注册（Claude Code） | ✅ `C:\Users\Administrator\.claude.json` 中已配置，`claude mcp list` 显示 `rea` 已连接 |
-| 本会话的 REA MCP 工具 | ✅ 已加载；`binary_session` 显示 207 个工具可用，`open_binary` 等原生工具在打开目标后可用 |
-| REA CLI | ✅ `npx -y rea-agents@6.7.0` 可用（153 个命令） |
-| Node.js | ✅ v24.19.0 |
-| REA skill | ✅ v42，与 CLI 6.7.0 对齐 |
-| Ghidra | ✅ 已安装：`D:\software\ghidra_12.1.2_PUBLIC`；`GHIDRA_INSTALL_DIR` 已写入 MCP `env`，`binary_session` 显示 ghidra provider available（12.1.2，Java 25.0.2） |
-| Hopper / IDA / JADX / Kuna | ❌ 未配置（Windows PE 分析用 Ghidra 即可，不影响） |
+| REA MCP 注册（Claude Code） | ✅ `C:\Users\qx\.claude.json` 的 `mcpServers.rea` 已配置（command/args + `env`），`claude mcp get rea` 显示 User config / Connected |
+| Node.js | ✅ 可用（Claude 会话内 REA 7.1.0 正常启动，MCP 工具已加载；`rea doctor` 运行环境 node 26.15.0） |
+| REA skill | ✅ `reverse-engineer-anything` v63（已注册） |
+| Ghidra | ✅ 12.2 已安装：`E:\ghidra_12.2_PUBLIC`（`ghidra_12.2_PUBLIC_20261016.zip`，569,712,708 B） |
+| JDK | ✅ Eclipse Temurin 25.0.5.1+2 LTS：`E:\Java\jdk-25.0.5.1+2` |
+| `rea doctor --provider ghidra` | ✅ `healthy: true`，Ghidra 12.2 / JDK 25（64-bit full JDK）/ analyzeHeadless / 原生反编译器全部健康 |
+| Ghidra pinned 项目 | ❌ `ghidra-proj/dhsh-7a5e`（旧机）未迁移到本机 |
+| Hopper / IDA / JADX / Kuna | ❌ 未配置（Windows PE 分析用 Ghidra 即可） |
 
-`doctor` 摘要：`healthy: true`，`environment_healthy: false`（原因是缺少 Hopper/IDA 等引擎）。
-`binary_session` 已确认活动 MCP server：`rea-agents` 6.7.0，启动于 2026-10-19T10:16:09Z，
-Ghidra provider 候选为 available，install_dir 解析正确。
+## 当前配置（2026-12-16）
 
-## 已完成的实测
+- `C:\Users\qx\.claude.json`：`mcpServers.rea`（stdio）：
+  - command：`E:\nodejs\node.exe`
+  - args：`C:\Users\qx\AppData\Local\npm-cache\_npx\9b9809298fe40d2c\node_modules\rea-agents\scripts\rea.mjs mcp`
+  - env：
+    - `GHIDRA_INSTALL_DIR=E:\ghidra_12.2_PUBLIC`
+    - `JAVA_HOME=E:\Java\jdk-25.0.5.1+2`
+- 用户环境变量：`JAVA_HOME=E:\Java\jdk-25.0.5.1+2`、
+  `GHIDRA_INSTALL_DIR=E:\ghidra_12.2_PUBLIC`，用户 `PATH` 已追加
+  `E:\Java\jdk-25.0.5.1+2\bin`。
+- `E:\ghidra_12.2_PUBLIC\support\launch.properties`：
+  `JAVA_HOME_OVERRIDE=E:/Java/jdk-25.0.5.1+2`。
+- 修改前的配置备份：`C:\Users\qx\.claude.json.bak-rea-*`。
 
-设置 `GHIDRA_INSTALL_DIR` 后，REA 能正常调用 Ghidra 12.1.2：
+> **注意**：REA 7.1.0 要求 Ghidra ≥ 12.2 + JDK 25+。修改 `mcpServers.rea.env`
+> 后需要重启 Claude Code（或重连 MCP），当前会话内已启动的 REA server 才会
+> 拿到新的 `GHIDRA_INSTALL_DIR`/`JAVA_HOME`。
+
+## 验证命令与结果
 
 ```bash
-GHIDRA_INSTALL_DIR="D:/software/ghidra_12.1.2_PUBLIC" \
-npx -y rea-agents@6.7.0 inspect "D:/software/dhsh/launch.exe" \
-  --provider ghidra \
-  --snapshot "D:/ai-work-flow/rea-dhsh/.rea/launch" \
-  --format json
+export JAVA_HOME='E:\Java\jdk-25.0.5.1+2'
+export GHIDRA_INSTALL_DIR='E:\ghidra_12.2_PUBLIC'
+node "C:/Users/qx/AppData/Local/npm-cache/_npx/9b9809298fe40d2c/node_modules/rea-agents/scripts/rea.mjs" \
+  doctor --provider ghidra --json
 ```
 
-结果：
+结果摘要：`healthy: true`，`environment_healthy: true`；检查项
+`ghidra`（`E:\ghidra_12.2_PUBLIC`）、`ghidra-version`（12.2）、
+`ghidra-headless`（`analyzeHeadless.bat`）、`ghidra-java`
+（`25.0.5.1; 64-bit; JDK; E:\Java\jdk-25.0.5.1+2`）、
+`ghidra-native_decompiler`、`ghidra-native_authority` 全部 healthy。
 
-- 成功返回 Evidence（`evidence_id: ev_3ad053bf286ff2e0c3e1453d4cdab6917d5a8573645076060457382b46be3bbe`）
-- Provider：Ghidra 12.1.2
-- `launch.exe`：x86 PE，158 个过程，124 个字符串，6 个段
-- 输出：`.rea/launch-inspect.json`
+Ghidra 自身无界面启动实测：
 
-> 注意：REA 结构化输出不能与 `--token-limit/--token-offset` 同时使用；
-> 需要控制大小时改用 `--filter-output`、分页或 `inspect-analysis-view`。
-
-## 让 REA MCP 工具在本会话可用
-
-当前 MCP 进程已带上 `GHIDRA_INSTALL_DIR`，REA 工具在本会话可用。**已完成**：
-
-- 在 `C:\Users\Administrator\.claude.json` 的 `mcpServers.rea` 中加入：
-
-```json
-"env": {
-  "GHIDRA_INSTALL_DIR": "D:\\software\\ghidra_12.1.2_PUBLIC"
-}
+```bash
+cd /e/ghidra_12.2_PUBLIC/support
+JAVA_HOME="E:/Java/jdk-25.0.5.1+2" ./analyzeHeadless
 ```
 
-- 修改前备份：`C:\Users\Administrator\.claude.json.bak-rea-20261019-181512`
-- `claude mcp get rea` 显示 User config / Connected。
-- 活动 MCP server 已自动重连并识别 Ghidra；无需额外重启即可使用。
+输出 `openjdk version "25.0.5.1" 2026-11-17 LTS`，随后打印 Headless Analyzer
+Usage。
 
-**MCP 实测**：
+## 重新注册/迁移说明
 
-- `open_binary(D:\software\dhsh\launch.exe, provider=ghidra)` → 成功
-- `binary_overview` → 158 个过程、124 个字符串、6 个段，
-  Evidence `ev_3ad053bf286ff2e0c3e1453d4cdab6917d5a8573645076060457382b46be3bbe`
-- `close_binary` → 已清理会话
+- 若需重建 MCP 注册：
 
-如果后续客户端重启导致配置被覆盖，可重新执行上述 `env` 配置，或改用
-`claude mcp remove rea -s user` + 带 `-e GHIDRA_INSTALL_DIR=...` 的 `claude mcp add`。
+```bash
+claude mcp remove rea -s user
+claude mcp add rea -s user \
+  -e 'GHIDRA_INSTALL_DIR=E:\ghidra_12.2_PUBLIC' \
+  -e 'JAVA_HOME=E:\Java\jdk-25.0.5.1+2' \
+  -- 'E:\nodejs\node.exe' \
+  'C:\Users\qx\AppData\Local\npm-cache\_npx\9b9809298fe40d2c\node_modules\rea-agents\scripts\rea.mjs' mcp
+```
 
-CLI 方式仍可备用（带 inline `GHIDRA_INSTALL_DIR`）。
+- 官方配置说明：<https://rea.tools/zh-CN/get-started/>（JDK 25+、Ghidra 12.2、
+  设置 `GHIDRA_INSTALL_DIR` 到含 `ghidraRun.bat` 的目录）。
+- 旧机历史记录（2026-10-19）：REA 6.7.0 + Ghidra 12.1.2（`D:\software\...`）；
+  本机不再沿用旧路径，旧 pinned 项目需重新导入。
 
 ## 对 dhsh 分析的意义
 

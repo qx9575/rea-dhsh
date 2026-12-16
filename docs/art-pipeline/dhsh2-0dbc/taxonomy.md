@@ -1,6 +1,6 @@
 # 纸娃娃/美术资源分类（权威表优先）
 
-- 分析基线：`D:\software\dhsh\shdata`；只读
+- 分析基线：`F:\tools\dhsh\shdata`；只读
 - 权威部件/动作枚举：`config.pak:misc/resmirror.csv`
 - 资源统计：`pak_inventory.json`（523k 叶子）
 

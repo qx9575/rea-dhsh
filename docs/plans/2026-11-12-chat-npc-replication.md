@@ -13,7 +13,7 @@
 ## Working rules
 
 - Read `docs/plans/2026-11-12-chat-npc-replication-design.md` and the updated handoff before starting. Preserve all current uncommitted work.
-- `D:/software/dhsh` is read-only. Do not launch or terminate the reference game. Raw captures, logs, screenshots, and credentials stay out of Git; use `.rea/` or `client/build/`.
+- `F:/tools/dhsh` is read-only. Do not launch or terminate the reference game. Raw captures, logs, screenshots, and credentials stay out of Git; use `.rea/` or `client/build/`.
 - Do not commit or push unless the user explicitly asks. Each task below ends with a verification checkpoint instead of a commit.
 - Use `@superpowers:test-driven-development` for every behavior change and `@superpowers:systematic-debugging` for failures. Use `@reverse-engineer-anything` for native/protocol investigations.
 - Prefer existing parsers. Do not add a JSON, networking, GUI, or cryptographic package. Reuse the repository's byte readers, Lua VM, SCP parser, and Python crypto reference.
@@ -33,9 +33,9 @@ ctest --test-dir client/build -C Release --output-on-failure
 For the real-resource suites, configure with the documented environment if it is not already present:
 
 ```bash
-DHSH_SHDATA='D:/software/dhsh/shdata' DHSH_MAP_CACHE="$PWD/client/build/map-cache" \
+DHSH_SHDATA='F:/tools/dhsh/shdata' DHSH_MAP_CACHE="$PWD/client/build/map-cache" \
   cmake -S client -B client/build -G 'Visual Studio 17 2022' -A Win32 \
-  -DPython3_EXECUTABLE='D:/software/anaconda3/python.exe'
+  -DPython3_EXECUTABLE='E:/anaconda3/python.exe'
 ```
 
 `m1_acceptance` and `m1_app_acceptance` must report `Passed`, not `Skipped`, in final verification.
@@ -282,7 +282,7 @@ Parse the option in `client/src/app/App.cpp:169-180` and its parser/usage text. 
 Run:
 
 ```bash
-client/build/Debug/dhsh_client.exe --shdata 'D:/software/dhsh/shdata' \
+client/build/Debug/dhsh_client.exe --shdata 'F:/tools/dhsh/shdata' \
   --cache client/build/map-cache --replay .rea/npc-six.dhr1 \
   --log client/build/npc-replay.log
 ```
@@ -555,9 +555,9 @@ Exercise local exploration, NPC replay, chat replay, every confirmed right-side 
 **Step 3: Run the existing window smoke test**
 
 ```bash
-'D:/software/anaconda3/python.exe' tools/client_window_smoke.py \
+'E:/anaconda3/python.exe' tools/client_window_smoke.py \
   --client "$PWD/client/build/Release/dhsh_client.exe" \
-  --shdata 'D:/software/dhsh/shdata' \
+  --shdata 'F:/tools/dhsh/shdata' \
   --cache "$PWD/client/build/map-cache" --sample-seconds 25
 ```
 

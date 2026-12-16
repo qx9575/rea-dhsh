@@ -6,7 +6,7 @@
 
 本次修正原生离线 M1 的左键寻路/右键拖动冲突、相机恢复跟随跳变、core 遮挡像素格式，以及 Windows 打包。不是完整游戏客户端或联机功能验收。
 
-资源只读使用 `D:/software/dhsh/shdata`。运行中的新版游戏仅作视觉参照；未注入、未修改原资源，也未把旧基线地址套用到新版进程。
+资源只读使用 `F:/tools/dhsh/shdata`。运行中的新版游戏仅作视觉参照；未注入、未修改原资源，也未把旧基线地址套用到新版进程。
 
 ## 实现
 
@@ -44,7 +44,7 @@ DeepSeek 初审发现 UI 拖动门控、正常鼠标释放误清键盘、ZIP 覆
 打包测试：
 
 ```text
-D:/software/anaconda3/python.exe tools/test_package_client.py
+E:/anaconda3/python.exe tools/test_package_client.py
 3 tests PASS
 ```
 

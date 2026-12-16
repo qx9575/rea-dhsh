@@ -102,7 +102,7 @@
 ## 6. 验证
 
 ```bash
-python tools/art_pipeline/cli.py all --shdata D:/software/dhsh/shdata
+python tools/art_pipeline/cli.py all --shdata F:/tools/dhsh/shdata
 # 查看 SQLite：
 #   viewjob_presets / career_coverage / resource_models
 ```

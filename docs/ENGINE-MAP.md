@@ -1,6 +1,6 @@
 # Engine Map（客户端静态分析索引）
 
-- 对象：`D:\software\dhsh\shdata\Game.exe`（Hero2D，32 位）
+- 对象：`F:\tools\dhsh\shdata\Game.exe`（Hero2D，32 位）
 - 基线 SHA-256：`7a5e2c085ac79557ca104a2917e06f1a7e5f2827e4b68753bbaf1c754a4e78dc`
 - 分析副本：`extracted/gameexe-snapshots/Game-7a5e2c08…exe`
 - 口径：VA（镜像基址 `0x400000`）；`.text` 文件偏移 = VA − `0x400000`
@@ -29,7 +29,7 @@
 
 ### 2.1 原生客户端侧（已实现）
 
-原生客户端的资源层已经不再依赖 `Game.exe`，实现位于 worktree：
+原生客户端的资源层已经不再依赖 `Game.exe`，实现位于 `client/`（main 分支）：
 
 | 模块 | 文件 | 验证 |
 |---|---|---|
