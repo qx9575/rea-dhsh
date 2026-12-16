@@ -350,7 +350,11 @@ bool GameSession::beginGameLogin(std::chrono::milliseconds timeout,
 
     std::vector<std::uint8_t> plain(18 + kCredentialBlobSize, 0);
     writeLe16(plain.data(), 0x4004);
-    writeLe16(plain.data() + 0x06, 0x0023);
+    // Header version fields observed from original clients: +0x08 = 0x0132
+    // encodes 1.50 (0x100 + 50), +0x06 is the patch version (1.50.35 -> 0x23,
+    // 1.50.42 -> 0x2a; older 0x1f -> 0x23 fixed on 2026-11-25). The live
+    // server answers 0x3042 "客户端版本太低，请更新。" when +0x06 is stale.
+    writeLe16(plain.data() + 0x06, 0x002a);
     writeLe16(plain.data() + 0x08, 0x0132);
     writeLe32(plain.data() + 0x0e, loginSequenceValue(sequenceField_));
     sequenceField_ = nextSequence(sequenceField_);

@@ -33,7 +33,7 @@
 - 会话与协议：`0e232d6`（`GameCrypto.*`）、`6422a31`（`Win32TcpStream.*`）、`966740d`（`GameSession.*`）、`53030c2`（`0x1000` 认证序列化）、`ae94235`/`9990f56`（`0x4050`/`0x303f` 在线聊天）、`08ce53e`+`e12d6df`（`0x2005` 图形码 96×32 RGB565 XOR 解码、`0x1002` 提交）、`ffa87fd`/`1cbca9e`/`bdebf71`（超时保留帧状态、`0x2000` 角色记录、`0x2001`+新 `0x2005` 重试挑战）。
 - 11-25 游戏服登录修正：`e59f42c`（`0x4004` 头版本字段）、`2a4e07b`（首帧必须 `0x300b` ack，`0x3042` 等 fail closed）、`4ad52e2`（初始化 `0x4022×2`/`0x40d0×4(7/2/1/3)`/`0x4665` 字段偏移）、`2b9de4f`（序号由凭据派生）、`58def6f`（`0x4004` 凭据块 `+0x33` = 所选角色名）、`39d9675`、`66495da`（单帧上限 16384）。
 - 单测/loopback：`test_game_crypto`、`test_game_session`、`test_graphkey`、`test_online_credentials`、`test_chat`；`--online` 与 `--replay` 互斥，失败退出 2 且不回退 replay（`client/README.md`）。
-- **待验收/未闭合**：复刻端真实账号登录 + 第二原客户端双向聊天（`docs/plans/2026-11-24-online-role-graphkey.md` Task 5）；`docs/VERIFY-NATIVE-CLIENT-M1.md` 仍写“实网待验收”；11-25 六个提交的协议结论尚未同步回 `docs/formats/net-protocol.md`（该文档 §4/§8 仍保留旧“0x300b 未复现”等表述）；`0x3007` 换服窗口、`0x1500` CSV 7 列实证、`0x461c`/`0x463a`/`0x4631`/`0x4210` 动态字段等仍未闭合。
+- **2026-12-17 Task 5 实网验收（部分通过）**：修正 `0x4004` 头 `+0x06=0x002a`（1.50.42；旧 `0x0023` 使游戏服回 `0x3042` 版本过低）后，用户实测复刻端真实账号登录成功（`role=selected` → `status=established`，标题 `online=chat-only`），并与第二原版客户端完成世界/当前频道双向中文聊天（GBK、频道、主聊天栏正常）；证据 `.rea/online_live_20261217/`（未抓包，pktmon 需管理员）。**未闭合**：分离聊天窗样式仍不对；established 约 2 分钟后 `operation timed out` 自动退出（退出码 2）原因待查；`0x3007` 换服窗口、`0x1500` CSV 7 列实证、`0x461c`/`0x463a`/`0x4631`/`0x4210` 动态字段仍未闭合。11-25 六个提交的协议结论部分已回填 `docs/formats/net-protocol.md` §13。
 
 ### 主聊天条与原生面板（11-26 `b33f8fd`）
 

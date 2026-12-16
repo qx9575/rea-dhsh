@@ -21,7 +21,7 @@
 
 ## 原生离线客户端
 
-- 原生复刻代码位于 `client/`。当前已实现：应天府单地图离线 M1、协议回放驱动的 NPC/聊天（`NpcSyncDecoder`/`NpcReplayDriver`/`ChatModel`）、`FSChatMain` 聊天窗、主聊天条与原生面板（`MainChatBar`/`MainPanelHost`），以及显式 `--online` 的有限在线聊天（网关登录 → 角色选择 → `0x2005` 图形码/重试 → `0x2002` 重定向 → 游戏服 `0x4004`/`0x300b` → `0x4050`/`0x303f` 聊天）。**实网登录与双向聊天验收仍待完成**；详情见 `docs/PROGRESS.md`、`docs/VERIFY-NATIVE-CLIENT-M1.md` 及 `docs/plans/2026-11-12-chat-npc-replication*.md`、`docs/plans/2026-11-24-online-role-graphkey*.md`。
+- 原生复刻代码位于 `client/`。当前已实现：应天府单地图离线 M1、协议回放驱动的 NPC/聊天（`NpcSyncDecoder`/`NpcReplayDriver`/`ChatModel`）、`FSChatMain` 聊天窗、主聊天条与原生面板（`MainChatBar`/`MainPanelHost`），以及显式 `--online` 的有限在线聊天（网关登录 → 角色选择 → `0x2005` 图形码/重试 → `0x2002` 重定向 → 游戏服 `0x4004`/`0x300b` → `0x4050`/`0x303f` 聊天）。**2026-12-17 已在 1.50.42 实网验证登录与双向聊天**（`0x4004 +0x06=0x002a`）；未闭合：分离聊天窗样式不对、established 约 2 分钟后 `operation timed out` 自动退出原因待查。详情见 `docs/PROGRESS.md`、`docs/VERIFY-NATIVE-CLIENT-M1.md` 及 `docs/plans/2026-11-12-chat-npc-replication*.md`、`docs/plans/2026-11-24-online-role-graphkey*.md`。
 - **当前无活动 worktree**：`.worktrees/` 为空，`git worktree list` 只有主工作区 `F:\rea-dhsh\rea-dhsh`（`main`，HEAD `b33f8fd`）。`feat/chat-npc-replication` 已与 main 同点并删除本地分支（远端仍存在）；`wip/main-local-20261126`（`05bc49f`）是 11-26 旧快照，其独有文件 `tools/capture_npc_objects.py`、`manifests/batches/npc-objects*.json` 已回收到工作区。不要合并或推送，除非用户明确要求。
 - 配置时必须显式提供旧版只读资源和专用缓存，使用 Anaconda Python 注册真实对拍（本机 2026-12-16 仅有 Visual Studio 18 2026，无 VS 2022；`client/build` 是旧机缓存，需清理/换新目录后重新 configure）：
 

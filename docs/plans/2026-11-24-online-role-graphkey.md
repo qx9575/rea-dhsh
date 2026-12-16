@@ -178,6 +178,8 @@ git commit -m "feat(app): add role and graph-key login dialogs"
 
 ### Task 5: 真实双客户端验收
 
+> **2026-12-17 进度**：1.50.42 实网登录（`0x4004 +0x06=0x002a` 修正后 `role=selected` → `established`）与双向聊天（世界/当前频道中文，GBK/频道/主聊天栏正常）已实测通过；未抓包（非管理员 pktmon）。未闭合：分离聊天窗样式仍不对；established 约 2 分钟后 `operation timed out` 自动退出（退出码 2）原因待查。记录见 `docs/VERIFY-NATIVE-CLIENT-M1.md`、`docs/formats/net-protocol.md` §13。
+
 **Files:**
 - Evidence only: `.rea/online_live_*`
 - Modify if verified: `docs/formats/net-protocol.md`
