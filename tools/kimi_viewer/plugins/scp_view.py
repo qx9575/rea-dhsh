@@ -70,7 +70,7 @@ class SCPPlugin:
         lines.append("== 原始文本 ==")
         lines.append(text)
         out = "\n".join(lines)
-        truncated = len(out) > MAX_CHARS
+        truncated = not getattr(src, "export_full", False) and len(out) > MAX_CHARS
         if truncated:
             out = out[:MAX_CHARS]
         meta = {"编码": scp.encoding, "节点数": n_nodes,

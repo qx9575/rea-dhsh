@@ -22,8 +22,9 @@ class HexFallbackPlugin:
     exts: tuple = ()
 
     def load(self, payload: bytes, raw: bytes, entry, src) -> dict:
-        data = raw[:HEX_LIMIT]
-        truncated = len(raw) > HEX_LIMIT
+        full = getattr(src, "export_full", False)
+        data = raw if full else raw[:HEX_LIMIT]
+        truncated = not full and len(raw) > HEX_LIMIT
         meta = {
             "存储大小": f"{entry.size:,}B",
             "插件": self.name,

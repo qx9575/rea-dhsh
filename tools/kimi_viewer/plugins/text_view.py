@@ -15,7 +15,7 @@ class TextPlugin:
 
     def load(self, payload: bytes, raw: bytes, entry, src) -> dict:
         text, enc = decode_scp(payload)
-        truncated = len(text) > MAX_CHARS
+        truncated = not getattr(src, "export_full", False) and len(text) > MAX_CHARS
         if truncated:
             text = text[:MAX_CHARS]
         meta = {

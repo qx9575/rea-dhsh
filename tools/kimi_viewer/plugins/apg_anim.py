@@ -42,7 +42,8 @@ class APGPlugin:
             def conv(f):
                 return apg.frame_to_rgba(f, palette)
 
-        n = min(len(frames), MAX_FRAMES)
+        full = getattr(src, "export_full", False)
+        n = len(frames) if full else min(len(frames), MAX_FRAMES)
         imgs = [conv(frames[i]) for i in range(n)]
         meta = {
             "帧数": f"{len(frames)}" + (f"（预览前 {n} 帧）" if n < len(frames) else ""),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""kimi_viewer 启动器：python tools/kimi_viewer.py [--shdata DIR]"""
+"""kimi_viewer 启动器：python tools/kimi_viewer.py [gui|export] ...（无子命令默认打开 GUI）"""
 import os
 import sys
 

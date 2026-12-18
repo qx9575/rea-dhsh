@@ -22,7 +22,8 @@ class MSKCorePlugin:
         import numpy as np
 
         msk = dmap.parse_msk(payload)
-        n = min(msk.record_count, MAX_MASKS)
+        n = (msk.record_count if getattr(src, "export_full", False)
+             else min(msk.record_count, MAX_MASKS))
         frames = []
         for i in range(n):
             mask = dmap.decode_mask(msk, i)  # (h, w) 0/1
@@ -58,11 +59,11 @@ class CELPlugin:
                          "flags": cel.flags, "插件": self.name}}
 
 
-def _table(title: str, header: str, rows) -> str:
+def _table(title: str, header: str, rows, max_rows: int | None = MAX_ROWS) -> str:
     lines = [title, header]
     for i, row in enumerate(rows):
-        if i >= MAX_ROWS:
-            lines.append(f"… 仅显示前 {MAX_ROWS} 行")
+        if max_rows is not None and i >= max_rows:
+            lines.append(f"… 仅显示前 {max_rows} 行")
             break
         lines.append(row)
     return "\n".join(lines)
@@ -79,9 +80,11 @@ class MANPlugin:
             f"启用={e.f4c} 宿主ID={e.f50} f54={e.f54}(遗留) "
             f"斜率Q8.8={e.f58} 定时={e.f5c}/{e.f60}"
             for i, e in enumerate(entries)]
+        max_rows = None if getattr(src, "export_full", False) else MAX_ROWS
         return {"kind": "text",
                 "text": _table(f"MAN 记录 {len(entries)} 条",
-                               "序号 路径  位置 | 语义字段（docs/formats/map.md §3）", rows),
+                               "序号 路径  位置 | 语义字段（docs/formats/map.md §3）",
+                               rows, max_rows),
                 "meta": {"记录数": len(entries), "插件": self.name}}
 
 
@@ -96,9 +99,11 @@ class MLKPlugin:
             f"入口=({l.x},{l.y},{l.w}x{l.h}) 出生格=({l.dest_x},{l.dest_y}) "
             f"朝向={l.extra0} 类型={l.extra1} 建筑={l.extra2}"
             for l in links]
+        max_rows = None if getattr(src, "export_full", False) else MAX_ROWS
         return {"kind": "text",
                 "text": _table(f"MLK 记录 {len(links)} 条",
-                               "链路id -> 目标图  入口矩形  出生格  extra0/1/2", rows),
+                               "链路id -> 目标图  入口矩形  出生格  extra0/1/2",
+                               rows, max_rows),
                 "meta": {"记录数": len(links), "插件": self.name}}
 
 

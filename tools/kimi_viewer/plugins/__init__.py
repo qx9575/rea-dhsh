@@ -59,6 +59,10 @@ def get_plugin(ext: str):
     return p
 
 
+def get_fallback():
+    return _FALLBACK
+
+
 def known_exts() -> list[str]:
     return sorted(_REGISTRY)
 

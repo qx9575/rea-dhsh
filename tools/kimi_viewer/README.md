@@ -20,6 +20,86 @@ python tools/kimi_viewer.py --shdata <PAK目录>   # 指定其他目录
   `RightDragPan`），滚动条随拖动同步；滚轮缩放**以鼠标位置为中心**
   （`pan.py::zoom_at`，光标下的内容点保持不动）；
 
+## 命令行导出（CLI，无需打开窗口）
+
+不带子命令时行为与原来完全一致（打开 GUI；也可显式写 `gui`）。使用 `export`
+子命令即可在终端直接导出资源：**不依赖 Qt**，支持多进程并行、全量导出、
+逐文件断点续跑、原子写入（`.part` + 重命名）与 CSV 清单。
+
+```bash
+# 全量导出全部 PAK 的全部资源（约 52.4 万条目，显式 --all）
+python tools/kimi_viewer.py export --all --out extracted/kimi_viewer --jobs 8
+
+# 先 dry-run 查看全量/过滤后的条目数与分布，不写出任何文件
+python tools/kimi_viewer.py export --all --dry-run
+python tools/kimi_viewer.py export --pak ui config --exts .csv,.lua,.scp --dry-run
+
+# 按 PAK / 扩展名 / NZ 类型 / 路径子串导出（可组合）
+python tools/kimi_viewer.py export --pak ui,config --exts .csv,.lua,.scp --out extracted/ui_cfg
+python tools/kimi_viewer.py export --pak "player*" --exts .apg --match head/105 --out extracted/head105
+python tools/kimi_viewer.py export --nz-types 0 --exts .a16 --out extracted/a16_t0
+
+# 小批量验证：每个 PAK 取 10 条 / 随机抽样 50 条（种子可复现）
+python tools/kimi_viewer.py export --all --per-pak-limit 10 --out extracted/_b0
+python tools/kimi_viewer.py export --all --sample 50 --seed 42 --out extracted/_sample
+
+# 仅去 NZ 解压（保留原扩展名）或原样复制存储字节（含 NZ 头）
+python tools/kimi_viewer.py export --pak config --mode payload --out extracted/config_payload
+python tools/kimi_viewer.py export --pak config --mode raw --out extracted/config_raw
+
+# 指定自定义索引/缓存目录与清单路径
+python tools/kimi_viewer.py export --shdata D:\software\dhsh\shdata --inventory D:\cache\pak_inventory.json --cache-dir D:\cache --pak emotions --out extracted/emotions --manifest D:\cache\emotions.csv
+```
+
+### 导出模式与输出布局
+
+输出根目录下按 `<out>/<pak>/<PAK 内原始路径>` 组织（与 GUI「批量导出」一致）：
+
+| 模式 | 行为 |
+|---|---|
+| `decoded`（默认） | 走查看器插件：**完整导出**（不截断帧数/遮罩数/文本长度）；单帧图像与合成地图 → `<stem>.png`，多帧图像 → `<stem>/f000.png`…，文本 → `<stem>.txt`，未注册格式或插件失败 → `<stem>.bin`（NZ 解码后的字节，清单记为 `fallback`） |
+| `payload` | 只做 NZ 解压（type 0/0x0A/0x0B），按原始文件名与扩展名写出 |
+| `raw` | 不解压，原样写出存储字节（含 NZ 头），按原始文件名与扩展名写出 |
+
+- **同名防覆盖**：同一 PAK 中若多个条目共享同一主文件名（如 `BangPai_1.ini`
+  与 `BangPai_1.mlk`、`allbg01.a16` 与 `allbg01.jpg`），`decoded` 模式会自动
+  保留原扩展名（`BangPai_1.ini.txt` / `BangPai_1.mlk.txt`），按 `pak/path`
+  排序确定，重复执行路径不变。
+- **断点续跑**：默认跳过已存在的输出文件（多帧逐张跳过），中断后直接重跑同一
+  命令即可续传；加 `--overwrite` 强制重导。
+- **插件开关**：默认读取 `<cache-dir>/kimi_viewer_config.json` 中的插件启用状态；
+  全量导出若希望所有已注册格式都走插件解码，请确保未在 GUI「插件管理」中禁用。
+- **性能提示**：全库约 52.4 万条目（459,340 个 APG、约 390 万帧），`decoded`
+  全量转 PNG 需数小时与十余 GiB 磁盘；305 张 `.map` 场景合成含大图解码与图层
+  构建，单张约 0.2–15s。建议先 `--dry-run` 或 `--sample`/`--per-pak-limit`
+  验证，再用 `--all` 后台运行。
+- **索引自愈**：索引缺失或 JSON 损坏时会自动扫描全部 PAK 重建，并逐包打印
+  `[i/41] <pak>` 进度；PAK 更新后自动抽样校验并实时重建过期包。
+
+### CLI 参数
+
+| 参数 | 说明 |
+|---|---|
+| `--shdata DIR` | PAK 所在目录（默认 `D:\software\dhsh\shdata`） |
+| `--inventory PATH` / `--cache-dir DIR` | 索引 JSON / 缓存配置目录（默认 `<cwd>/kimi_viewer_data/`） |
+| `--out DIR` | 输出根目录（默认 `<cwd>/kimi_viewer_export`） |
+| `--all` | 显式允许无过滤全量导出（无过滤且未加 `--all` 时拒绝执行，退出码 2） |
+| `--pak [...]` | PAK 主名或通配符，空格/逗号分隔；`ui` 仅匹配 `ui.pak`，`"player*"` 匹配全部 player 包 |
+| `--exts [...]` | 扩展名过滤，可省略显式 `.`，`<none>` 匹配无扩展名 |
+| `--nz-types [...]` | NZ 类型过滤：`0`、`0x0a`、`0x0b`、`-1`（非 NZ） |
+| `--match TEXT` | `pak/path` 子串过滤（不区分大小写，可重复，需全部命中） |
+| `--limit N` / `--per-pak-limit N` | 总条目上限 / 每 PAK 条目上限 |
+| `--sample N` / `--seed S` | 过滤后随机抽样 N 条（默认种子 1） |
+| `--mode {decoded,raw,payload}` | 导出模式（默认 `decoded`） |
+| `--jobs N` / `--chunk N` | 并行进程数（默认 `min(8, CPU核数)`；`1` 为单进程）/ 分片大小（默认 100） |
+| `--png-level 0-9` | PNG 压缩级别（默认 3） |
+| `--overwrite` | 覆盖已有产物（默认跳过） |
+| `--manifest PATH` | CSV 清单路径（默认 `<out>/export_manifest.csv`） |
+| `--dry-run` | 仅打印选中数量与 PAK/扩展名分布，不写文件 |
+
+退出码：`0` 成功（含 `fallback` 降级与续跑全跳过）；`1` 存在解码/写入失败条目；
+`2` 参数错误、PAK 目录不存在、无匹配条目或未加 `--all` 的无过滤导出。
+
 ## 纸娃娃（工具栏「纸娃娃」）
 
 按游戏内规则离线装配角色（`avatar.py` + `avatar_view.py`，全部 PAK 直读）：
@@ -114,8 +194,10 @@ CSV 的 `names`、`sources` 列用 ` | ` 保留别名和来源；`pending` 不�
 
 | 文件 | 职责 |
 |---|---|
-| `source.py` | 索引加载（pickle 缓存）、mmap 随机读、NZ 解码、LRU 缓存、兄弟文件/调色板查找 |
-| `app.py` | 主窗口、列表模型、后台解码线程、三种预览页 |
+| `__main__.py` | CLI 入口（`gui` / `export` 子命令，无子命令默认 GUI） |
+| `source.py` | 索引加载（pickle 缓存、缺失/损坏自愈重建）、mmap 随机读、NZ 解码、LRU 缓存、兄弟文件/调色板查找 |
+| `exporter.py` | 无 Qt 导出引擎：路径消歧、单条/多进程批量导出、原子写入、续跑与 CSV 清单 |
+| `app.py` | 主窗口、列表模型、后台解码线程、三种预览页、GUI 批量导出（复用 `exporter`） |
 | `qtcompat.py` | Qt 绑定兼容层（PySide6 优先，PyQt5 回退） |
 | `plugins/` | **可插拔格式层**（见下） |
 
@@ -221,7 +303,8 @@ register(DatSummaryPlugin())
   直接返回（GUI 线程负责转 QPixmap）；
 - 解码可复用 `tools/dhsh/formats/` 现有实现（a16 / apg / pg2 / apci /
   scp / map / pif / special_jpg），优先用 `*_fast` numpy 路径并回退参考实现；- 处理大文件时自行加保护（帧数上限、字节截断），参考 `apg_anim.MAX_FRAMES`
-  与 `hex_fallback.HEX_LIMIT`；
+  与 `hex_fallback.HEX_LIMIT`；CLI 导出会设置 `src.export_full = True`，
+  有预览截断的插件应通过 `getattr(src, "export_full", False)` 在导出时放开限制；
 - numba 首次 JIT（LZW/LZO 解压）约 5s，发生在后台线程且有磁盘缓存，
   属一次性成本。
 

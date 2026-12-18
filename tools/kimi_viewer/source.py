@@ -104,6 +104,8 @@ def rebuild_inventory(shdata_dir: str, json_path: str,
     """
     from dhsh.pak import iter_pak
 
+    if not os.path.isdir(shdata_dir):
+        raise FileNotFoundError(f"PAK 目录不存在: {shdata_dir}")
     inv: dict[str, list[dict]] = {}
     paks = sorted(fn for fn in os.listdir(shdata_dir)
                   if fn.lower().endswith(".pak"))
@@ -112,17 +114,24 @@ def rebuild_inventory(shdata_dir: str, json_path: str,
         entries = []
         try:
             with open(fp, "rb") as f:
-                m = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-                try:
-                    for pe in iter_pak(fp):
-                        entries.append({
-                            "name": pe.name, "path": pe.path,
-                            "offset": pe.offset, "size": pe.size,
-                            "depth": pe.depth,
-                            "head": m[pe.offset:pe.offset + 12].hex(),
-                        })
-                finally:
-                    m.close()
+                leaves = list(iter_pak(fp))
+                heads = {}
+                if leaves:
+                    m = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+                    try:
+                        heads = {
+                            pe.offset: m[pe.offset:pe.offset + 12].hex()
+                            for pe in sorted(leaves, key=lambda x: x.offset)
+                        }
+                    finally:
+                        m.close()
+                for pe in leaves:
+                    entries.append({
+                        "name": pe.name, "path": pe.path,
+                        "offset": pe.offset, "size": pe.size,
+                        "depth": pe.depth,
+                        "head": heads[pe.offset],
+                    })
         except Exception:
             continue  # 无法读取的 PAK 跳过
         if not entries:
@@ -136,8 +145,11 @@ def rebuild_inventory(shdata_dir: str, json_path: str,
         if progress:
             progress(fn, i + 1, len(paks))
     try:
-        with open(json_path, "w", encoding="utf-8") as f:
+        os.makedirs(os.path.dirname(os.path.abspath(json_path)), exist_ok=True)
+        tmp_path = json_path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(inv, f, indent=1)
+        os.replace(tmp_path, json_path)
     except Exception:
         pass  # JSON 写不出也不影响查看器（内存里已有）
     return inv
@@ -145,24 +157,27 @@ def rebuild_inventory(shdata_dir: str, json_path: str,
 
 def load_inventory(json_path: str, cache_dir: str,
                    shdata_dir: str | None = None,
-                   rebuild_if_missing: bool = True) -> tuple[list[Entry], list[str]]:
+                   rebuild_if_missing: bool = True,
+                   progress=None) -> tuple[list[Entry], list[str]]:
     """加载全量索引；返回 (条目, 过期重建的 PAK 列表)。
 
     - 带 pickle 编译缓存，标签含索引文件与全部 PAK 的 mtime+size；
     - 每个 PAK 抽样校验偏移，过期（游戏更新过）的 PAK 自动实时重解析；
-    - 索引文件缺失且 rebuild_if_missing 时，直接从 PAK 全量扫描重建
-      （并尝试重新写出 JSON）。
+    - 索引文件缺失/损坏且 rebuild_if_missing 时，直接从 PAK 全量扫描重建
+      （并尝试重新写出 JSON）；progress(pak, i, total) 回报重建进度。
     """
     os.makedirs(cache_dir, exist_ok=True)
     cache = os.path.join(cache_dir, "kimi_viewer_inv.cache")
+
+    def _rebuild():
+        if os.path.exists(cache):
+            os.remove(cache)  # 旧缓存的签名基于旧索引，作废
+        rebuild_inventory(shdata_dir, json_path, progress=progress)
+
     if not os.path.exists(json_path):
         if not (shdata_dir and rebuild_if_missing):
             raise FileNotFoundError(json_path)
-        if os.path.exists(cache):
-            os.remove(cache)  # 旧缓存的签名基于旧索引，作废
-        os.makedirs(os.path.dirname(os.path.abspath(json_path)),
-                    exist_ok=True)
-        rebuild_inventory(shdata_dir, json_path)
+        _rebuild()
     st = os.stat(json_path)
     # 快路径：缓存记录自带 PAK 名单与签名，命中则不解析 91MB JSON
     try:
@@ -179,8 +194,16 @@ def load_inventory(json_path: str, cache_dir: str,
     except Exception:
         pass
 
-    with open(json_path, encoding="utf-8") as f:
-        inv = json.load(f)
+    try:
+        with open(json_path, encoding="utf-8") as f:
+            inv = json.load(f)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        if not (shdata_dir and rebuild_if_missing):
+            raise
+        _rebuild()
+        st = os.stat(json_path)
+        with open(json_path, encoding="utf-8") as f:
+            inv = json.load(f)
     sigs = _pak_sigs(shdata_dir, inv.keys()) if shdata_dir else None
 
     rows = []

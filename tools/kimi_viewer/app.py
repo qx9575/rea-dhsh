@@ -292,13 +292,6 @@ class TextPage(QPlainTextEdit):
 
 # ---------------------------------------------------------------- 批量导出
 
-_INVALID = '<>:"|?*'
-
-
-def _safe_rel(path: str) -> str:
-    return "".join("_" if c in _INVALID else c for c in path)
-
-
 class _BatchSignals(QObject):
     progress = Signal(int, int, str)
     finished = Signal(dict)
@@ -316,53 +309,25 @@ class BatchExportJob(QRunnable):
     def cancel(self):
         self.cancelled = True
 
-    def _dest(self, e: Entry, suffix: str) -> str:
-        rel = _safe_rel(e.path)
-        base, _ = os.path.splitext(rel)
-        pak = _safe_rel(e.pak)
-        path = os.path.join(self.out_dir, pak, base + suffix)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        return path
-
     def run(self):
+        from .exporter import build_plan, export_entry
+
         ok = fail = 0
         errors = []
-        total = len(self.entries)
+        plan = build_plan(self.entries, "decoded")
+        total = len(plan)
         t0 = time.perf_counter()
-        for i, e in enumerate(self.entries):
+        for i, (e, rel_out) in enumerate(plan):
             if self.cancelled:
                 break
-            try:
-                payload, _ = self.src.decode_entry(e)
-                res = plugins.get_plugin(e.ext).load(payload, payload, e,
-                                                     self.src)
-                kind = res["kind"]
-                if kind == "scene":
-                    from .scene import composite
-                    composite(res["scene"]).save(self._dest(e, ".png"))
-                elif kind == "image":
-                    frames = res["frames"]
-                    if len(frames) == 1:
-                        frames[0].save(self._dest(e, ".png"))
-                    else:
-                        stem, _ = os.path.splitext(_safe_rel(e.path))
-                        for j, fr in enumerate(frames):
-                            d = os.path.join(self.out_dir,
-                                             _safe_rel(e.pak), stem)
-                            os.makedirs(d, exist_ok=True)
-                            fr.save(os.path.join(d, f"f{j:03d}.png"))
-                elif kind == "text":
-                    with open(self._dest(e, ".txt"), "w",
-                              encoding="utf-8") as f:
-                        f.write(res["text"])
-                else:
-                    with open(self._dest(e, ".bin"), "wb") as f:
-                        f.write(payload)
-                ok += 1
-            except Exception as ex:  # noqa: BLE001
+            r = export_entry(self.src, e, self.out_dir, rel_out,
+                             mode="decoded", png_level=6, overwrite=True)
+            if r["status"] == "failed":
                 fail += 1
                 if len(errors) < 20:
-                    errors.append(f"{e.key}: {type(ex).__name__}: {ex}")
+                    errors.append(f"{e.key}: {r['error']}")
+            else:
+                ok += 1
             if i % 10 == 0 or i == total - 1:
                 self.signals.progress.emit(i + 1, total, e.key)
         self.signals.finished.emit({
