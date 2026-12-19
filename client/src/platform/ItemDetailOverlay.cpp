@@ -540,6 +540,28 @@ std::vector<std::vector<Run>> wrap_runs(const std::vector<Run>& runs,
     return lines;
 }
 
+std::uint32_t mapped_item_type(std::uint32_t item_id) noexcept {
+    // Game.exe 0x50dec0: item_id / 1000, with the evidenced remap for
+    // high type ids 52..75 (used by the tooltip type/name/condition logic).
+    const std::uint32_t type = item_id / 1000U;
+    switch (type) {
+    case 52: return 15;
+    case 59: case 61: case 62: case 63: case 74: return 29;
+    case 64: return 15;
+    case 65: return 24;
+    case 66: return 25;
+    case 67: return 27;
+    case 68: return 1;
+    case 69: return 2;
+    case 70: return 4;
+    case 71: return 8;
+    case 72: return 9;
+    case 73: return 11;
+    case 75: return 15;
+    default: return type;
+    }
+}
+
 bool is_equipment_type(std::uint32_t type) noexcept {
     switch (type) {
     case 1: case 2: case 3: case 4: case 5: case 6:
@@ -786,7 +808,7 @@ void ItemDetailOverlay::build_panel(const ChatItemRecord* record, const Spec* sp
     const FontRef body_ref = font_reference(body);
 
     const std::uint32_t item_id = record != nullptr ? record->item_id : 0;
-    const std::uint32_t type_id = item_id / 1000U;
+    const std::uint32_t type_id = mapped_item_type(item_id);
     const auto type_it = type_names_.find(type_id);
     const std::string type_name = type_it == type_names_.end() ? std::string{} : type_it->second;
 
@@ -875,7 +897,19 @@ void ItemDetailOverlay::build_panel(const ChatItemRecord* record, const Spec* sp
         level_text = std::to_string(record->req_level);
     }
     if (!level_text.empty()) {
-        add_line(std::string(kLabelLevel) + level_text, kWhite);
+        Rgb level_color = kWhite;
+        if (player_level_.has_value()) {
+            char* end = nullptr;
+            const long use_level = std::strtol(level_text.c_str(), &end, 10);
+            if (end != level_text.c_str() && end != nullptr && *end == 0
+                && use_level > *player_level_) {
+                level_color = kRed;
+            }
+        }
+        Line level_row;
+        level_row.runs.push_back(Run{std::string(kLabelLevel), kWhite});
+        level_row.runs.push_back(Run{level_text, level_color});
+        lines.push_back(std::move(level_row));
     }
     if (equip_type) {
         const std::string job = spec != nullptr ? job_text(spec->job_flags) : std::string(kNone);

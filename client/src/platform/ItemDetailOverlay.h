@@ -6,6 +6,7 @@
 #include "render/SoftwareRenderer.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -50,6 +51,7 @@ public:
     void open(std::string_view link_id, std::string_view link_text,
         std::string_view detail);
     void close();
+    void set_player_level(std::optional<int> level) { player_level_ = level; }
     bool visible() const noexcept { return visible_; }
 
     bool handle_event(const WindowEvent& event);
@@ -70,6 +72,7 @@ private:
     bool visible_ = false;
     bool tables_loaded_ = false;
     bool pressed_close_ = false;
+    std::optional<int> player_level_;
     std::string spec_text_;
     std::unordered_map<std::uint32_t, std::string> type_names_;
     Image panel_;

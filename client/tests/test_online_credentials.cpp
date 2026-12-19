@@ -135,10 +135,30 @@ void runOptionsTests() {
         expect(options.help, "--help unaffected by online mode");
     }
     {
+        const char* argv[] = {
+            "dhsh_client", "--shdata", "shdata", "--player-level", "75"};
+        const Options options = dhsh::parse_options(5, const_cast<char**>(argv));
+        expect(options.player_level.has_value() && *options.player_level == 75,
+            "--player-level parses the optional player level");
+    }
+    {
+        bool badLevel = false;
+        try {
+            const char* argv[] = {
+                "dhsh_client", "--shdata", "shdata", "--player-level", "abc"};
+            (void)dhsh::parse_options(5, const_cast<char**>(argv));
+        } catch (const std::invalid_argument&) {
+            badLevel = true;
+        }
+        expect(badLevel, "invalid --player-level is rejected");
+    }
+    {
         std::ostringstream usage;
         dhsh::print_usage(usage);
         expect(usage.str().find("--online") != std::string::npos,
             "usage documents --online");
+        expect(usage.str().find("--player-level") != std::string::npos,
+            "usage documents --player-level");
         expect(usage.str().find("101.42.255.186") == std::string::npos,
             "usage does not print the gateway default (not a credential)");
     }

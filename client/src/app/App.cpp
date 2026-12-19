@@ -700,6 +700,7 @@ int App::run(int argc, char** argv) {
         bool camera_follow = false;
         bool dirty = true;
         ItemDetailOverlay item_overlay(resources);
+        item_overlay.set_player_level(options.player_level);
         std::optional<LogicalPoint> mouse_position;
         std::vector<ClickEffect> click_effects;
         std::unique_ptr<D3D11Presenter> presenter;

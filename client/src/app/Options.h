@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <ostream>
 #include <string>
 
@@ -21,6 +22,9 @@ struct Options {
     bool acceptance = false;
     bool help = false;
     bool online = false;  // --online: interactive credentials, live chat only
+    // Optional current player level used for item tooltip level colouring
+    // (use level > player level is red, otherwise white).
+    std::optional<int> player_level;
 };
 
 // Default plaintext login gateway, used only after an explicit --online.
