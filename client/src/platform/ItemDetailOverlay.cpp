@@ -96,25 +96,17 @@ constexpr std::uint32_t kQualityColors[8] = {
     0xFFFFFF, 0x00FF00, 0x0000FF, 0xD000D0, 0xB0B000, 0xDA144A, 0xFF80FF, 0x800049,
 };
 
-// 16x16 empty star sprite derived from the original popup screenshot
-// (FSChatItemInfo star draw 0x8c95b0, 16x16 cell, 17 px step).
-constexpr std::uint8_t kStarAlpha[16][16] = {
-    {0x00,0x00,0x00,0x00,0x33,0x42,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
-    {0x00,0x00,0x00,0x00,0x7d,0x49,0x60,0x1d,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
-    {0x00,0x00,0x00,0x2c,0xc7,0x85,0x33,0x93,0x76,0x67,0x60,0x58,0x42,0x00,0x00,0x00},
-    {0x00,0x00,0x00,0x76,0xb8,0xc0,0x00,0x24,0x7d,0x93,0x93,0xa2,0xc0,0x00,0x00,0x00},
-    {0x00,0x00,0x7d,0x58,0x6e,0xd6,0x42,0x6e,0xb1,0x9b,0x9b,0xb1,0xa2,0x00,0x00,0x00},
-    {0x3b,0x7d,0x51,0x3b,0x76,0xec,0xd6,0x7d,0x42,0x42,0x93,0xc0,0x3b,0x00,0x00,0x00},
-    {0x85,0xaa,0xa2,0x93,0x8c,0xe5,0xfb,0x42,0x00,0x58,0xb1,0x60,0x00,0x00,0x00,0x00},
-    {0x00,0x93,0xaa,0x58,0x58,0xce,0x85,0xc0,0x85,0x67,0xa2,0x2c,0x00,0x00,0x00,0x00},
-    {0x00,0x00,0x7d,0x8c,0xaa,0x8c,0x00,0x58,0xdd,0xaa,0xb1,0x42,0x00,0x00,0x00,0x00},
-    {0x00,0x00,0x1d,0xaa,0x85,0x1d,0x00,0x00,0x3b,0xc0,0xce,0x67,0x00,0x00,0x00,0x00},
-    {0x00,0x00,0x00,0x85,0x51,0x1d,0x33,0x67,0x60,0x49,0x85,0x7d,0x00,0x00,0x00,0x00},
-    {0x00,0x00,0x00,0x49,0x58,0x42,0x85,0x58,0x42,0x58,0x51,0x67,0x00,0x00,0x00,0x00},
-    {0x00,0x00,0x00,0x00,0x58,0x42,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
-    {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
-    {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
-    {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
+// config/ui/main/tiplamp.csv (pWindow ctor 0x8c9b50, parsed at +0x27c):
+// the tooltip "lamps" used as stars by FSChatItemInfo (0x8c95b0).
+constexpr const char* kTipLampPaths[8] = {
+    "system/tip/closelamp.a16",
+    "system/tip/closelamp.a16",
+    "system/tip/lightlamp.a16",
+    "system/tip/lightlamp2.a16",
+    "system/tip/lightlamp3.a16",
+    "system/tip/lightlamp4.a16",
+    "system/tip/lightlamp5.a16",
+    "system/tip/lightlamp5.a16",
 };
 
 struct FontSpec {
@@ -946,14 +938,12 @@ void ItemDetailOverlay::build_panel(const ChatItemRecord* record, const Spec* sp
         }
     }
 
-    // Stars: Game.exe displays 10 empty slots when quality > 0 (or type 6),
-    // otherwise a row of block[0x10] filled stars (16x16, 17 px pitch).
+    // Stars: Game.exe displays 10 empty tip-lamp slots when quality > 0
+    // (or type 6); block[0x10] filled slots use image index block[0x11]+1.
     const bool star_block = record != nullptr
         && ((record->quality > 0 && type_id != 7 && type_id != 53) || type_id == 6);
     const int display_stars = star_block
         ? std::min(32, std::max(10, static_cast<int>(record->star_count))) : 0;
-    const int filled_stars = star_block
-        ? std::min(display_stars, static_cast<int>(record->star_count)) : 0;
 
     const int n_right = static_cast<int>(lines.size());
     const int block_bottom = kBlockTop + kLineHeight * n_right;
@@ -1033,20 +1023,44 @@ void ItemDetailOverlay::build_panel(const ChatItemRecord* record, const Spec* sp
         draw_runs(panel_, desc_x, y, lines[static_cast<std::size_t>(i)].runs, body, body_ref);
     }
 
-    // Stars (16x16 cells, 17 px advance, 10 per row; 16 px row pitch).
+    // Stars (16x16 tip-lamp cells, 17 px advance, 10 per row, 16 px row
+    // pitch). Empty slots use table index 0; record[0x10] filled slots use
+    // record[0x11] + 1.
     if (star_block) {
+        std::array<Image, 8> lamp_images;
+        std::array<bool, 8> lamp_loaded{};
+        auto lamp_image = [&](int index) -> const Image* {
+            if (index < 0 || index > 7) {
+                index = 0;
+            }
+            if (!lamp_loaded[static_cast<std::size_t>(index)]) {
+                lamp_loaded[static_cast<std::size_t>(index)] = true;
+                load_sprite(kTipLampPaths[index], lamp_images[static_cast<std::size_t>(index)]);
+            }
+            const Image& image = lamp_images[static_cast<std::size_t>(index)];
+            return image.width > 0 && image.height > 0 ? &image : nullptr;
+        };
         for (int i = 0; i < display_stars; ++i) {
             const int sx = 2 + (i % 10) * 17;
             const int sy = stars_top + (i / 10) * 16;
-            const bool filled = i < filled_stars;
-            const Rgb base = filled ? Rgb{255, 232, 120} : Rgb{248, 248, 248};
-            for (int y = 0; y < 16; ++y) {
-                for (int x = 0; x < 16; ++x) {
-                    const std::uint8_t a = kStarAlpha[y][x];
-                    if (a == 0) {
+            const int image_index = i < static_cast<int>(record->star_count)
+                ? static_cast<int>(record->star_base) + 1 : 0;
+            const Image* star = lamp_image(image_index);
+            if (star == nullptr) {
+                continue;
+            }
+            for (std::uint32_t y = 0; y < star->height; ++y) {
+                for (std::uint32_t x = 0; x < star->width; ++x) {
+                    const std::size_t offset = (static_cast<std::size_t>(y) * star->width + x) * 4;
+                    const unsigned alpha = std::to_integer<unsigned>(star->rgba[offset + 3]);
+                    if (alpha == 0) {
                         continue;
                     }
-                    blend_pixel(panel_, sx + x, sy + y, base.r, base.g, base.b, a);
+                    blend_pixel(panel_, sx + static_cast<int>(x), sy + static_cast<int>(y),
+                        std::to_integer<unsigned char>(star->rgba[offset]),
+                        std::to_integer<unsigned char>(star->rgba[offset + 1]),
+                        std::to_integer<unsigned char>(star->rgba[offset + 2]),
+                        static_cast<std::uint8_t>(alpha));
                 }
             }
         }
