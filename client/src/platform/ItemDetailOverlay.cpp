@@ -562,6 +562,26 @@ std::uint32_t mapped_item_type(std::uint32_t item_id) noexcept {
     }
 }
 
+bool is_star_capable_type(std::uint32_t type) noexcept {
+    // Game.exe 0x412c30: equipment-like types gating the star row.
+    return (type >= 1 && type <= 11)
+        || (type >= 68 && type <= 73)
+        || type == 41 || type == 47 || type == 48 || type == 49 || type == 53;
+}
+
+bool is_prefix_eligible_type(std::uint32_t type) noexcept {
+    // 0x51381c/0x5138b1 quality-prefix eligible set after 0x50dec0 remap.
+    switch (type) {
+    case 1: case 2: case 3: case 4: case 5:
+    case 8: case 9: case 11:
+    case 30: case 31: case 32:
+    case 47: case 48: case 49:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool is_equipment_type(std::uint32_t type) noexcept {
     switch (type) {
     case 1: case 2: case 3: case 4: case 5: case 6:
@@ -829,8 +849,30 @@ void ItemDetailOverlay::build_panel(const ChatItemRecord* record, const Spec* sp
     const int icon_width = icon.width > 0 ? static_cast<int>(icon.width) : 0;
     const int desc_x = icon_width > 0 ? (icon_draw_x + icon_width + 2) : 12;
     const int max_desc_width = std::max(kCharPitch, kMaxPanelWidth - desc_x - 2);
-    const std::vector<std::string> desc_lines =
-        description.empty() ? std::vector<std::string>{} : wrap_text(description, max_desc_width, body);
+    std::vector<std::vector<Run>> desc_lines;
+    if (!description.empty()) {
+        if (description.find('#') == std::string::npos) {
+            for (std::string& text : wrap_text(description, max_desc_width, body)) {
+                std::vector<Run> line;
+                if (!text.empty()) {
+                    line.push_back(Run{std::move(text), kWhite});
+                }
+                desc_lines.push_back(std::move(line));
+            }
+        } else {
+            Rgb desc_state = kWhite;
+            for (const std::string& raw_line : split_lines(description)) {
+                const std::vector<Run> runs = parse_marked_runs(raw_line, &desc_state);
+                if (runs.empty()) {
+                    desc_lines.emplace_back();
+                    continue;
+                }
+                for (std::vector<Run>& line : wrap_runs(runs, max_desc_width, body)) {
+                    desc_lines.push_back(std::move(line));
+                }
+            }
+        }
+    }
 
     std::string name = spec != nullptr ? chat_gbk_to_utf8(spec->name_gbk) : std::string{};
     if (name.empty()) {
@@ -842,8 +884,7 @@ void ItemDetailOverlay::build_panel(const ChatItemRecord* record, const Spec* sp
     Rgb title_color = quality_color(quality);
     std::string title = name;
     const bool equip_type = is_equipment_type(type_id);
-    const bool prefix_eligible = equip_type && type_id != 7 && type_id != 53
-        && type_id != 10 && type_id != 41 && type_id != 30 && type_id != 31 && type_id != 32
+    const bool prefix_eligible = is_prefix_eligible_type(type_id)
         && item_id != 0xbf69 && item_id != 0xbf6a;
     if (prefix_eligible && !name.empty()) {
         if (quality < 8) {
@@ -864,21 +905,41 @@ void ItemDetailOverlay::build_panel(const ChatItemRecord* record, const Spec* sp
     };
 
     add_line(std::string{}, kWhite); // leading newline from "\n#white%s\n\n"
-    for (const std::string& desc_line : desc_lines) {
-        add_line(desc_line, kWhite);
+    for (const std::vector<Run>& desc_line : desc_lines) {
+        Line line;
+        line.runs = desc_line;
+        lines.push_back(std::move(line));
     }
     add_line(std::string{}, kWhite); // blank line after description
 
-    const bool bind_line = record != nullptr
-        && (record->bind_mode != 0 || equip_type);
+    // Bind label is emitted unless every builder condition is empty
+    // (0x513dbe): bind_mode, flags bit 0x800, type 46, equipment-like type
+    // sets (1..11, 68..73, 41/47/48/49/53, 34..40, 56), type 29 (treasure)
+    // and special item ids 0x724d/0x7261. This is why treasure stones show
+    // the bind line + market line while gem Tianxiongxing shows only market.
+    bool bind_line = false;
+    if (record != nullptr) {
+        bind_line = record->bind_mode != 0
+            || (record->flags & 0x800U) != 0
+            || type_id == 46
+            || (type_id >= 1 && type_id <= 11)
+            || (type_id >= 68 && type_id <= 73)
+            || type_id == 41 || type_id == 47 || type_id == 48
+            || type_id == 49 || type_id == 53
+            || (type_id >= 34 && type_id <= 40)
+            || type_id == 56
+            || type_id == 29
+            || item_id == 0x724d || item_id == 0x7261;
+    }
     if (bind_line) {
         const std::string text = bind_text(record);
         if (!text.empty()) {
             add_line(text, kGreen);
         }
     }
-    const bool market_line = spec != nullptr && spec->market
-        && record != nullptr && record->bind_mode != 2 && record->bind_mode != 5;
+    const bool market_ebx = item_id == 0x724d || item_id == 0x7261 || type_id == 29;
+    const bool market_line = spec != nullptr && spec->market && record != nullptr
+        && !(market_ebx && (record->bind_mode == 2 || record->bind_mode == 5));
     if (market_line) {
         add_line(kMarket, kGreen);
     }
@@ -931,8 +992,12 @@ void ItemDetailOverlay::build_panel(const ChatItemRecord* record, const Spec* sp
     // width is bounded by 324 px in the original.
     int panel_w = desc_x + 2;
     int max_desc_chars_width = 0;
-    for (const std::string& line : desc_lines) {
-        max_desc_chars_width = std::max(max_desc_chars_width, measure_text_width(line, body));
+    for (const std::vector<Run>& line : desc_lines) {
+        int line_width = 0;
+        for (const Run& run : line) {
+            line_width += measure_text_width(run.text, body);
+        }
+        max_desc_chars_width = std::max(max_desc_chars_width, line_width);
     }
     if (!desc_lines.empty()) {
         panel_w = desc_x + max_desc_chars_width + 2;
@@ -975,7 +1040,9 @@ void ItemDetailOverlay::build_panel(const ChatItemRecord* record, const Spec* sp
     // Stars: Game.exe displays 10 empty tip-lamp slots when quality > 0
     // (or type 6); block[0x10] filled slots use image index block[0x11]+1.
     const bool star_block = record != nullptr
-        && ((record->quality > 0 && type_id != 7 && type_id != 53) || type_id == 6);
+        && ((record->quality > 0 && is_star_capable_type(type_id)
+                && type_id != 7 && type_id != 53)
+            || type_id == 6);
     const int display_stars = star_block
         ? std::min(32, std::max(10, static_cast<int>(record->star_count))) : 0;
 
