@@ -1448,6 +1448,7 @@ void test_listview_rows_wrap_channel_colors_and_item_links() {
 
     dhsh::ChatMessage short_message;
     short_message.channel = 0;
+    short_message.sender = "\xE7\xB3\xBB\xE7\xBB\x9F";
     short_message.spans = {
         {dhsh::ChatSpanKind::text, "hello ", "red", {}},
         {dhsh::ChatSpanKind::item_link, "[\xE9\x92\xA9\xE9\x95\xB0\xE6\x9E\xAA]",
@@ -1480,19 +1481,27 @@ void test_listview_rows_wrap_channel_colors_and_item_links() {
     bool saw_red = false;
     bool saw_blue = false;
     bool saw_link = false;
+    bool saw_badge = false;
+    bool saw_prefix = false;
     for (const auto& row : view->rows()) {
         for (const auto& segment : row.segments) {
             saw_red = saw_red || (segment.kind == dhsh::ChatSpanKind::text
-                && segment.color == RGB(255, 0, 0));
+                && segment.color == RGB(255, 0, 32));
             saw_blue = saw_blue || (segment.kind == dhsh::ChatSpanKind::text
-                && segment.color == RGB(0, 0, 255));
+                && segment.color == RGB(66, 219, 239));
             saw_link = saw_link || (segment.kind == dhsh::ChatSpanKind::item_link
                 && segment.link == "I1"
                 && segment.text == "[\xE9\x92\xA9\xE9\x95\xB0\xE6\x9E\xAA]");
+            saw_badge = saw_badge || (segment.channel_badge
+                && segment.text == "\xE7\xB3\xBB\xE7\xBB\x9F"
+                && segment.color == RGB(208, 44, 48));
+            saw_prefix = saw_prefix || (segment.text == "<\xE7\xB3\xBB\xE7\xBB\x9F>\xEF\xBC\x9A");
         }
     }
     check(saw_red && saw_blue, "channel colors did not map to span colors");
     check(saw_link, "item-link span lost its link id or visible text");
+    check(saw_badge, "channel badge segment was not laid out");
+    check(saw_prefix, "sender prefix segment was not laid out");
     for (const auto& row : view->rows()) {
         for (const auto& segment : row.segments) {
             check(segment.x + segment.width <= 640,

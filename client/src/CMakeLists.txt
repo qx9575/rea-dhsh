@@ -49,6 +49,7 @@ target_link_libraries(dhsh_image PUBLIC dhsh_resource PRIVATE windowscodecs ole3
 
 add_library(dhsh_chat
     chat/ChatModel.cpp
+    chat/ItemDetail.cpp
     network/ChatMessageDecoder.cpp
 )
 
@@ -135,6 +136,7 @@ add_library(dhsh_app
     app/Options.cpp
     input/MapInput.cpp
     platform/D3D11Presenter.cpp
+    platform/ItemDetailOverlay.cpp
     platform/MainChatBar.cpp
     platform/MainPanelHost.cpp
     platform/ScpChatWindow.cpp

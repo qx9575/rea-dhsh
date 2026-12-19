@@ -5,6 +5,7 @@
 #include "render/Image.h"
 #include "render/SoftwareRenderer.h"
 #include "ui/MessageBus.h"
+#include "ui/ListViewEx.h"
 #include "ui/ScpWindow.h"
 
 #include <cstddef>
@@ -75,6 +76,7 @@ public:
     static constexpr int kDefaultInputBarHeight = 28;
 
     using SwitchCallback = std::function<void()>;
+    using ItemLinkCallback = std::function<void(const ChatItemLink&)>;
 
     ScpChatWindow(ResourceProvider& resources, std::string_view scp_path,
         ChatModel& chat_model, ChatSendSink& send_sink,
@@ -98,6 +100,9 @@ public:
     // Called after the window's own chatmain_switch button toggles the
     // attached state; lets the host log or react.
     void set_on_switch(SwitchCallback callback);
+    void set_on_item_link(ItemLinkCallback callback) {
+        on_item_link_ = std::move(callback);
+    }
 
     // Requests a repaint (e.g. after the shared chat model gained messages
     // while the window had no user input of its own).
@@ -135,6 +140,7 @@ private:
     ChatSendSink* send_sink_ = nullptr;
     bool local_preview_ = false;
     SwitchCallback on_switch_;
+    ItemLinkCallback on_item_link_;
     Image background_tile_;
     MessageBus messages_;
     std::unique_ptr<ScpWindow> scp_window_;

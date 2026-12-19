@@ -97,6 +97,14 @@ public:
                 ++index;
                 continue;
             }
+            const auto byte = static_cast<unsigned char>(input[index]);
+            if (byte == 0x04) {
+                if (!flush()) {
+                    return std::nullopt;
+                }
+                meta_.assign(input.substr(index + 1));
+                return std::move(spans_);
+            }
             if (input[index] == '<') {
                 if (const auto item = item_at(input, index); item.has_value()) {
                     if (!flush()) {
@@ -112,7 +120,6 @@ public:
                     continue;
                 }
             }
-            const auto byte = static_cast<unsigned char>(input[index]);
             if (byte < 0x20 || byte == 0x7f) {
                 if (!flush()) {
                     return std::nullopt;
@@ -133,6 +140,8 @@ public:
         }
         return std::move(spans_);
     }
+
+    std::string take_meta() { return std::move(meta_); }
 
 private:
     struct ItemMarker {
@@ -196,6 +205,7 @@ private:
     std::vector<ChatSpan> spans_;
     std::string pending_;
     std::string color_ = "red";
+    std::string meta_;
 };
 
 } // namespace
@@ -224,12 +234,14 @@ std::optional<ChatMessage> ChatMessageDecoder::decode(const DecodedMessage& mess
     for (std::size_t index = text_offset; index + 1 < message.payload.size(); ++index) {
         text.push_back(static_cast<char>(message.payload[index]));
     }
-    auto spans = RichTextParser{}.parse(text);
+    RichTextParser parser;
+    auto spans = parser.parse(text);
     if (!spans.has_value()) {
         return std::nullopt;
     }
+    std::string item_detail = parser.take_meta();
     return ChatMessage{read_u32(message.payload, channel_offset),
-        std::move(*sender), std::move(*spans)};
+        std::move(*sender), std::move(*spans), std::move(item_detail)};
 }
 
 } // namespace dhsh

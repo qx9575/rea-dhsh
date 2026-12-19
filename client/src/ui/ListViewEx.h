@@ -6,10 +6,21 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace dhsh {
+
+// Click payload for a chat item-link span; copies the message's hidden item
+// detail because ChatModel may evict/reorder its messages while the popup is
+// open.
+struct ChatItemLink {
+    std::string link;
+    std::string text;
+    std::string detail;
+};
 
 // Message-list behavior for LISTVIEWEX SCP controls. The control reads the
 // shared ChatModel (history, channel filter and network decoding stay owned
@@ -32,13 +43,17 @@ public:
         int width = 0;
         ChatSpanKind kind = ChatSpanKind::text;
         std::string link; // Evidenced item-link id, empty for plain text.
+        bool channel_badge = false; // Colored channel label box drawn in front.
     };
 
     struct Row {
         std::vector<Segment> segments;
         int y = 0; // Content-relative row offset in logical pixels.
         int height = 0;
+        std::size_t message_index = 0; // Index into visible_messages().
     };
+
+    using ItemLinkHandler = std::function<void(const ChatItemLink&)>;
 
     explicit ListViewEx(const Widget& widget);
 
@@ -69,6 +84,14 @@ public:
 
     // Lays out the current model contents into wrapped visual rows.
     const std::vector<Row>& rows();
+
+    void set_item_link_handler(ItemLinkHandler handler) {
+        item_link_handler_ = std::move(handler);
+    }
+    // Resolves an item-link span under a logical point using the same
+    // row/scroll coordinates as render().
+    std::optional<ChatItemLink> item_link_at(LogicalPoint point);
+
     // First row shown at the current scroll position.
     std::size_t first_visible_row();
     // First row that keeps the newest content visible; the chat window
@@ -82,7 +105,7 @@ public:
     bool on_left_up(LogicalPoint point) override;
     bool on_mouse_move(LogicalPoint point) override;
     bool on_wheel(int delta) override;
-    void on_cancelled() override { dragging_ = false; }
+    void on_cancelled() override;
     bool render(SoftwareRenderer& renderer) override;
 
 private:
@@ -109,6 +132,8 @@ private:
     bool trans_msg_ = false;
     COLORREF text_color_ = RGB(255, 255, 0);
     bool dragging_ = false;
+    ItemLinkHandler item_link_handler_;
+    std::optional<ChatItemLink> pressed_link_;
     std::vector<Row> rows_;
     int line_height_ = 0;
 };

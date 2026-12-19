@@ -26,6 +26,9 @@ struct ChatMessage {
     std::uint32_t channel = 0;
     std::string sender; // UTF-8.
     std::vector<ChatSpan> spans;
+    // Raw bytes after a 0x04 control byte (packed item-detail records plus a
+    // GBK tail); never rendered inline, used for click-through item detail.
+    std::string item_detail;
 };
 
 class ChatModel {

@@ -16,6 +16,7 @@
 #include "network/ProtocolReplay.h"
 #include "platform/D3D11Presenter.h"
 #include "platform/MainChatBar.h"
+#include "platform/ItemDetailOverlay.h"
 #include "platform/MainPanelHost.h"
 #include "platform/OnlineCredentials.h"
 #include "platform/OnlineLoginDialogs.h"
@@ -698,6 +699,7 @@ int App::run(int argc, char** argv) {
         double drag_anchor_y = 0.0;
         bool camera_follow = false;
         bool dirty = true;
+        ItemDetailOverlay item_overlay(resources);
         std::optional<LogicalPoint> mouse_position;
         std::vector<ClickEffect> click_effects;
         std::unique_ptr<D3D11Presenter> presenter;
@@ -723,6 +725,20 @@ int App::run(int argc, char** argv) {
 
         Win32Window window(L"dhsh_client", logical_width(), logical_height(),
             [&](const WindowEvent& event) {
+                if (item_overlay.visible()
+                    && event.type != WindowEvent::Type::resized
+                    && event.type != WindowEvent::Type::input_cancelled) {
+                    if (event.logical_position.has_value()) {
+                        mouse_position = event.logical_position;
+                    }
+                    item_overlay.handle_event(event);
+                    dirty = true;
+                    return;
+                }
+                if (item_overlay.visible()
+                    && event.type == WindowEvent::Type::input_cancelled) {
+                    item_overlay.handle_event(event);
+                }
                 if (options.acceptance && event.type == WindowEvent::Type::key_down
                     && event.key == VK_F8) {
                     const auto bulletin = std::find_if(scp_windows.begin(), scp_windows.end(),
@@ -942,6 +958,10 @@ int App::run(int argc, char** argv) {
             auto created = std::make_unique<ScpChatWindow>(*chat_resources,
                 "ui/main/chatmain.scp", chat_model, chat_send_sink,
                 chat_x, chat_y, 549, 590, !options.online);
+            created->set_on_item_link([&](const ChatItemLink& link) {
+                item_overlay.open(link.link, link.text, link.detail);
+                dirty = true;
+            });
             log->info("SCP chatmain window=new");
             return created;
         });
@@ -953,6 +973,13 @@ int App::run(int argc, char** argv) {
             });
         if (embedded_chat != scp_windows.end()) {
             chat_window_host.bind_main_chat(**embedded_chat, scp_messages);
+            if (auto* view = static_cast<ListViewEx*>(
+                    (*embedded_chat)->behavior_for("chat_message"))) {
+                view->set_item_link_handler([&](const ChatItemLink& link) {
+                    item_overlay.open(link.link, link.text, link.detail);
+                    dirty = true;
+                });
+            }
         }
         toggle_chat_window = [&chat_window_host] { chat_window_host.toggle(); };
         std::cout << "Startup total ms=" << std::fixed << std::setprecision(2)
@@ -1303,6 +1330,7 @@ int App::run(int argc, char** argv) {
                         scp_window->render_popups(renderer);
                     }
                 }
+                item_overlay.render(renderer);
                 for (const ClickEffect& effect : click_effects) {
                     const double t = std::clamp(
                         effect.age_ms / click_effect_lifetime_ms, 0.0, 1.0);

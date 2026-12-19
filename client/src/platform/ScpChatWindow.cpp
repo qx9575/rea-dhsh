@@ -322,6 +322,13 @@ void ScpChatWindow::subscribe_controls() {
     };
     auto* view = static_cast<ListViewEx*>(
         scp_window_->behavior_for("chatmain_txtlst_msg"));
+    if (view != nullptr) {
+        view->set_item_link_handler([this](const ChatItemLink& link) {
+            if (on_item_link_) {
+                on_item_link_(link);
+            }
+        });
+    }
 
     subscribe("chatmain_switch", "FSM_BTN_MSG", [this](const UiMessage& message) {
         if (message.code != "OnSwitchButtonDown") {

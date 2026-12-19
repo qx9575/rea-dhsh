@@ -52,20 +52,71 @@ bool parse_int(const std::string* value, int* out) {
     return ok;
 }
 
+constexpr COLORREF color_rgb(int r, int g, int b) noexcept {
+    return static_cast<COLORREF>(r | (g << 8) | (b << 16));
+}
+
+// Original FSChat color table (Game.exe 1.50.42, 0xab8a50 name pointer array /
+// 0xab8b10 color array; stored as 0x00RRGGBB).  Screens were rendered from an
+// RGB565 surface, so the values below are the unquantized source colors.
 COLORREF channel_color(std::string_view name, COLORREF fallback) {
     if (name == "red") {
-        return RGB(255, 0, 0);
+        return color_rgb(255, 0, 32);
     }
     if (name == "blue") {
-        return RGB(0, 0, 255);
+        return color_rgb(66, 219, 239);
     }
     if (name == "yellow") {
-        return RGB(255, 255, 0);
+        return color_rgb(255, 255, 0);
     }
     if (name == "green") {
-        return RGB(0, 255, 0);
+        return color_rgb(165, 255, 24);
+    }
+    if (name == "pink") {
+        return color_rgb(255, 178, 222);
+    }
+    if (name == "white") {
+        return color_rgb(255, 255, 255);
     }
     return fallback;
+}
+
+// FSChat channel descriptor table (Game.exe 1.50.42 constructor 0x48c520:
+// names at +0x140..+0x220 stride 0x10, colors parsed from the 15-string list
+// at +0x14..+0xf4 into +0x104).  Badge colors were pixel-sampled for channel
+// 0 (system) and 5 (world) only; other channels fall back to their text color
+// until an original sample is captured.
+struct ChatChannelStyle {
+    const char* label;
+    COLORREF text_color;
+    COLORREF badge_color;
+};
+
+constexpr int kChannelBadgeWidth = 30;
+constexpr int kChatTextIndent = 35;
+
+const ChatChannelStyle* channel_style(std::uint32_t channel) {
+    static const ChatChannelStyle styles[] = {
+        {"\xE7\xB3\xBB\xE7\xBB\x9F", color_rgb(255, 0, 32), color_rgb(208, 44, 48)},   // 系统
+        {"\xE5\xBD\x93\xE5\x89\x8D", color_rgb(255, 255, 255), color_rgb(255, 255, 255)}, // 当前
+        {"\xE9\x98\x9F\xE4\xBC\x8D", color_rgb(165, 255, 24), color_rgb(165, 255, 24)},  // 队伍
+        {"\xE5\xB8\xAE\xE6\xB4\xBE", color_rgb(66, 219, 239), color_rgb(66, 219, 239)},  // 帮派
+        {"\xE7\xA7\x81\xE8\x81\x8A", color_rgb(255, 178, 222), color_rgb(255, 178, 222)}, // 私聊
+        {"\xE4\xB8\x96\xE7\x95\x8C", color_rgb(255, 255, 0), color_rgb(248, 172, 88)},   // 世界
+        {"\xE7\xAB\x9E\xE6\x8A\x80", color_rgb(255, 255, 255), color_rgb(255, 255, 255)}, // 竞技
+        {"GM", color_rgb(255, 0, 32), color_rgb(255, 0, 32)},                              // GM
+        {"\xE5\xA5\xBD\xE5\x8F\x8B", color_rgb(255, 255, 255), color_rgb(255, 255, 255)}, // 好友
+        {"\xE7\xBB\x84\xE9\x98\x9F", color_rgb(204, 255, 204), color_rgb(204, 255, 204)}, // 组队
+        {"\xE5\x8D\x95\xE8\xBA\xAB", color_rgb(147, 205, 221), color_rgb(147, 205, 221)}, // 单身
+        {"\xE6\xB6\x88\xE8\xB4\xB9", color_rgb(136, 108, 170), color_rgb(136, 108, 170)}, // 消费
+        {"\xE5\x90\x8C\xE5\x9F\x8E", color_rgb(217, 151, 149), color_rgb(217, 151, 149)}, // 同城
+        {"\xE5\xAE\xB6\xE6\x97\x8F", color_rgb(83, 142, 213), color_rgb(83, 142, 213)},   // 家族
+        {"\xE5\x9C\xB0\xE5\x9B\xBE", color_rgb(255, 255, 255), color_rgb(255, 255, 255)}, // 地图
+    };
+    if (channel >= sizeof(styles) / sizeof(styles[0])) {
+        return nullptr;
+    }
+    return &styles[channel];
 }
 
 class TextMetrics {
@@ -132,6 +183,50 @@ private:
     HGDIOBJ old_font_ = nullptr;
     TEXTMETRICW metrics_{};
 };
+
+Image channel_badge_image(std::string_view label, COLORREF color, int width, int height) {
+    Image image;
+    if (label.empty() || width <= 0 || height <= 0) {
+        return image;
+    }
+    image.width = static_cast<std::uint32_t>(width);
+    image.height = static_cast<std::uint32_t>(height);
+    image.rgba.assign(static_cast<std::size_t>(width) * height * 4, std::byte{0});
+    const unsigned char cr = static_cast<unsigned char>(color & 0xff);
+    const unsigned char cg = static_cast<unsigned char>((color >> 8) & 0xff);
+    const unsigned char cb = static_cast<unsigned char>((color >> 16) & 0xff);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const std::size_t offset =
+                (static_cast<std::size_t>(y) * width + x) * 4;
+            const bool border = x == 0 || y == 0 || x == width - 1 || y == height - 1;
+            image.rgba[offset] = border ? std::byte{cr} : std::byte{0};
+            image.rgba[offset + 1] = border ? std::byte{cg} : std::byte{0};
+            image.rgba[offset + 2] = border ? std::byte{cb} : std::byte{0};
+            image.rgba[offset + 3] = std::byte{255};
+        }
+    }
+    TextMetrics metrics(height);
+    const int text_width = metrics.width_of_utf8(label);
+    const int text_x = std::max(2, (width - text_width) / 2);
+    const LogicalRect bounds{text_x, 0, std::max(1, width - text_x * 2), height};
+    const LogicalRect clip{0, 0, width, height};
+    const Image text = rasterize_text_image(label, bounds, clip, color);
+    for (std::size_t i = 0; i + 3 < text.rgba.size() && i + 3 < image.rgba.size(); i += 4) {
+        const unsigned a = std::to_integer<unsigned>(text.rgba[i + 3]);
+        if (a == 0) {
+            continue;
+        }
+        for (int c = 0; c < 3; ++c) {
+            const unsigned src = std::to_integer<unsigned>(text.rgba[i + c]);
+            const unsigned dst = std::to_integer<unsigned>(image.rgba[i + c]);
+            image.rgba[i + c] =
+                std::byte{static_cast<unsigned char>((src * a + dst * (255 - a)) / 255)};
+        }
+        image.rgba[i + 3] = std::byte{255};
+    }
+    return image;
+}
 
 } // namespace
 
@@ -332,7 +427,9 @@ void ListViewEx::layout() {
     Row row;
     row.height = row_height;
     int x = 0;
-    for (const ChatMessage& message : model_->visible_messages()) {
+    const std::vector<ChatMessage>& messages = model_->visible_messages();
+    for (std::size_t message_index = 0; message_index < messages.size(); ++message_index) {
+        const ChatMessage& message = messages[message_index];
         // Every chat message starts on its own visual row; only spans inside
         // one message flow inline (with explicit line_break spans between).
         if (!row.segments.empty()) {
@@ -341,16 +438,43 @@ void ListViewEx::layout() {
             row.height = row_height;
             x = 0;
         }
+        row.message_index = message_index;
+        int text_indent = 0;
+        const ChatChannelStyle* style = channel_style(message.channel);
+        if (style != nullptr) {
+            text_indent = kChatTextIndent;
+            Segment badge;
+            badge.text = style->label;
+            badge.color = style->badge_color;
+            badge.x = 0;
+            badge.width = kChannelBadgeWidth;
+            badge.kind = ChatSpanKind::text;
+            badge.channel_badge = true;
+            row.segments.push_back(std::move(badge));
+            x = text_indent;
+            if (!message.sender.empty()) {
+                std::string prefix = std::string("<") + message.sender
+                    + ">\xEF\xBC\x9A";
+                const int prefix_width = metrics.width_of_utf8(prefix);
+                if (x + prefix_width <= content.width) {
+                    row.segments.push_back(Segment{std::move(prefix),
+                        style->text_color, x, prefix_width,
+                        ChatSpanKind::text, "", false});
+                    x += prefix_width;
+                }
+            }
+        }
         for (const ChatSpan& span : message.spans) {
             if (span.kind == ChatSpanKind::line_break) {
                 flush_row(std::move(row));
                 row = Row{};
                 row.height = row_height;
-                x = 0;
+                row.message_index = message_index;
+                x = text_indent;
                 continue;
             }
             const COLORREF color = span.kind == ChatSpanKind::item_link
-                ? RGB(255, 255, 0)
+                ? color_rgb(255, 255, 0)
                 : channel_color(span.color, text_color_);
             std::string piece;
             int piece_x = x;
@@ -362,13 +486,14 @@ void ListViewEx::layout() {
                 const int width = metrics.width_of_utf8(candidate);
                 if (!piece.empty() && piece_x + width > content.width) {
                     row.segments.push_back(Segment{piece, color, piece_x,
-                        metrics.width_of_utf8(piece), span.kind, span.link});
+                        metrics.width_of_utf8(piece), span.kind, span.link, false});
                     flush_row(std::move(row));
                     row = Row{};
                     row.height = row_height;
+                    row.message_index = message_index;
                     piece.clear();
-                    piece_x = 0;
-                    x = 0;
+                    piece_x = text_indent;
+                    x = text_indent;
                     piece = std::string(span.text.substr(offset, next - offset));
                 } else {
                     piece = std::move(candidate);
@@ -378,7 +503,7 @@ void ListViewEx::layout() {
             if (!piece.empty()) {
                 const int width = metrics.width_of_utf8(piece);
                 row.segments.push_back(Segment{piece, color, piece_x, width,
-                    span.kind, span.link});
+                    span.kind, span.link, false});
                 x = piece_x + width;
             }
         }
@@ -408,6 +533,57 @@ void ListViewEx::drag_to(std::int32_t y) {
     set_scroll_value(static_cast<int>(std::lround(value)));
 }
 
+std::optional<ChatItemLink> ListViewEx::item_link_at(LogicalPoint point) {
+    if (model_ == nullptr || !widget_.visible() || !widget_.supported()
+        || !widget_.enabled()) {
+        return std::nullopt;
+    }
+    layout();
+    if (rows_.empty()) {
+        return std::nullopt;
+    }
+    const LogicalRect content = content_rect();
+    if (!content.contains(point)) {
+        return std::nullopt;
+    }
+    const std::size_t first = first_visible_row();
+    const std::size_t capacity = visible_row_capacity();
+    const std::size_t last = capacity == 0
+        ? first : std::min(rows_.size(), first + capacity);
+    if (first >= rows_.size()) {
+        return std::nullopt;
+    }
+    const int base_y = rows_[first].y;
+    const int x = point.x - content.x;
+    const int y = point.y - content.y + base_y;
+    for (std::size_t index = first; index < last; ++index) {
+        const Row& row = rows_[index];
+        if (y < row.y || y >= row.y + row.height) {
+            continue;
+        }
+        for (const Segment& segment : row.segments) {
+            if (segment.kind != ChatSpanKind::item_link || segment.link.empty()
+                || segment.channel_badge) {
+                continue;
+            }
+            if (x >= segment.x && x < segment.x + std::max(segment.width, 1)) {
+                const std::vector<ChatMessage>& messages = model_->visible_messages();
+                if (row.message_index >= messages.size()) {
+                    return std::nullopt;
+                }
+                return ChatItemLink{segment.link, segment.text,
+                    messages[row.message_index].item_detail};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+void ListViewEx::on_cancelled() {
+    dragging_ = false;
+    pressed_link_.reset();
+}
+
 bool ListViewEx::on_left_down(LogicalPoint point) {
     const LogicalRect thumb = thumb_rect();
     if (thumb.width > 0 && thumb.height > 0 && thumb.contains(point)) {
@@ -421,6 +597,13 @@ bool ListViewEx::on_left_down(LogicalPoint point) {
         scroll_by(point.y < thumb_center ? -range_.page : range_.page);
         return true;
     }
+    pressed_link_.reset();
+    if (auto hit = item_link_at(point); hit.has_value()) {
+        if (item_link_handler_) {
+            pressed_link_ = std::move(*hit);
+            return true;
+        }
+    }
     return false;
 }
 
@@ -433,12 +616,24 @@ bool ListViewEx::on_mouse_move(LogicalPoint point) {
 }
 
 bool ListViewEx::on_left_up(LogicalPoint point) {
-    if (!dragging_) {
-        return false;
+    if (dragging_) {
+        dragging_ = false;
+        drag_to(point.y);
+        return true;
     }
-    dragging_ = false;
-    drag_to(point.y);
-    return true;
+    if (pressed_link_.has_value()) {
+        const ChatItemLink pressed = std::move(*pressed_link_);
+        pressed_link_.reset();
+        if (auto hit = item_link_at(point);
+            hit.has_value() && hit->link == pressed.link
+            && hit->text == pressed.text) {
+            if (item_link_handler_) {
+                item_link_handler_(*hit);
+            }
+        }
+        return true;
+    }
+    return false;
 }
 
 bool ListViewEx::render(SoftwareRenderer& renderer) {
@@ -476,6 +671,19 @@ bool ListViewEx::render(SoftwareRenderer& renderer) {
         const Row& row = rows_[index];
         for (const Segment& segment : row.segments) {
             if (segment.text.empty()) {
+                continue;
+            }
+            if (segment.channel_badge) {
+                const Image badge = channel_badge_image(segment.text,
+                    segment.color, segment.width, row.height);
+                if (badge.width != 0 && badge.height != 0) {
+                    changed = renderer.draw(badge,
+                        static_cast<std::int32_t>(
+                            static_cast<std::int64_t>(content.x) + segment.x),
+                        static_cast<std::int32_t>(
+                            static_cast<std::int64_t>(content.y) + row.y - base_y))
+                        || changed;
+                }
                 continue;
             }
             const LogicalRect segment_bounds{

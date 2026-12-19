@@ -1,4 +1,5 @@
 #include "chat/ChatModel.h"
+#include "chat/ItemDetail.h"
 #include "network/ChatMessageDecoder.h"
 
 #include <algorithm>
@@ -188,12 +189,31 @@ void test_real_item_link_and_metadata_are_preserved_safely() {
     const auto* item = find_span(*message, dhsh::ChatSpanKind::item_link, "钩镰剌骨拳套");
     check(item != nullptr && item->link == "1",
         "item link display name or evidenced link id was lost");
-    check(visible_text(*message).find("IBBABAAA") != std::string::npos,
-        "item metadata was silently discarded");
-    check(visible_text(*message).find("\\x04") != std::string::npos,
-        "item control byte was not rendered as diagnostic-safe text");
-    check(find_span(*message, dhsh::ChatSpanKind::line_break) != nullptr,
-        "item stat line breaks were lost");
+    const std::string visible = visible_text(*message);
+    check(visible.find("IBBABAAA") == std::string::npos
+            && visible.find("\\x04") == std::string::npos
+            && visible.find("装备评分") == std::string::npos,
+        "item detail metadata leaked into visible chat text");
+    check(visible.find("钩镰剌骨拳套") != std::string::npos,
+        "item link display name disappeared from visible chat text");
+    check(message->item_detail.find("IBBABAAA") != std::string::npos
+            && message->item_detail.find("0001") == 0,
+        "hidden item detail metadata was not preserved for click-through");
+    const auto records = dhsh::parse_chat_item_records(message->item_detail);
+    check(records.size() == 1 && records.front().kind == 0
+            && records.front().link_id == 1
+            && records.front().price == 72000
+            && records.front().durability == 520
+            && records.front().durability_max == 520
+            && records.front().star_count == 0
+            && records.front().star_base == 0
+            && records.front().flags == 12
+            && records.front().item_id == 4229
+            && records.front().req_level == 75
+            && records.front().quality == 3,
+        "packed item-detail record fields did not decode");
+    check(records.front().tail.find("装备评分") != std::string::npos,
+        "GBK item-detail tail was not preserved");
 }
 
 void test_unknown_markup_and_controls_remain_visible_plain_text() {
