@@ -1048,8 +1048,14 @@ void ItemDetailOverlay::build_panel(const ChatItemRecord* record, const Spec* sp
 
     const int n_right = static_cast<int>(lines.size());
     const int block_bottom = kBlockTop + kLineHeight * n_right;
-    const int stars_top = star_block ? block_bottom + 14 : 0;
-    const int tail_top = star_block ? stars_top + 30 : block_bottom + 26;
+    // Layout block 2 (icon + text) height includes the icon extent; short
+    // descriptions must not make the panel shorter than the big item icon.
+    // Original measured heights: power shard 153, mingshi 160, refine 172.
+    const int icon_fit_bottom = icon.width > 0
+        ? icon_draw_y + static_cast<int>(icon.height) + 2 : 0;
+    const int block2_bottom = std::max(block_bottom + 14, icon_fit_bottom);
+    const int stars_top = star_block ? block2_bottom : 0;
+    const int tail_top = star_block ? stars_top + 30 : block2_bottom + 12;
     int last_tail = -1;
     for (std::size_t i = 0; i < tail_lines.size(); ++i) {
         if (!tail_lines[i].empty()) {
@@ -1061,7 +1067,7 @@ void ItemDetailOverlay::build_panel(const ChatItemRecord* record, const Spec* sp
         panel_h = tail_top + kLineHeight * last_tail + kLineHeight
             + (star_block ? 26 : 14);
     } else {
-        panel_h = block_bottom + (star_block ? 44 : 22);
+        panel_h = block2_bottom + (star_block ? 30 : 0);
     }
     panel_w = std::max(panel_w, 2 + (star_block ? 17 * std::min(display_stars, 10) + 4 : 0));
     panel_w = std::min(kMaxPanelWidth, panel_w);
