@@ -62,7 +62,7 @@ def write_coverage(rows, output: str) -> str:
 def main() -> int:
     data_dir = os.path.join(os.getcwd(), "kimi_viewer_data")
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--shdata", default=r"D:\software\dhsh\shdata",
+    ap.add_argument("--shdata", default=r"F:\tools\dhsh\shdata",
                     help="PAK directory")
     ap.add_argument("--inventory", default=os.path.join(
         data_dir, "pak_inventory.json"), help="PAK inventory JSON")

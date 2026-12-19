@@ -128,7 +128,7 @@ def main() -> int:
     ap.add_argument("--wait", action="store_true",
                     help="等待 Game.exe 启动后再挂钩（登录抓包用）")
     ap.add_argument("--out", help="JSONL 输出路径")
-    ap.add_argument("--exe", default=r"D:\software\dhsh\shdata\Game.exe",
+    ap.add_argument("--exe", default=r"F:\tools\dhsh\shdata\Game.exe",
                     help="Game.exe 磁盘路径（用于签名校准）")
     args = ap.parse_args()
 

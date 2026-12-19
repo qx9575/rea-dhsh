@@ -46,7 +46,7 @@ def main(limit=50):
     random.shuffle(files)
     picks = files[:limit]
     for name in ("1.apg", "2.apg", "3.apg"):
-        p = os.path.join(r"D:\software\dhsh\shdata\animation", name)
+        p = os.path.join(r"F:\tools\dhsh\shdata\animation", name)
         if os.path.exists(p):
             picks.append(p)
     stats = {

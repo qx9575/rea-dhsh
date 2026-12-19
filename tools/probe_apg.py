@@ -77,7 +77,7 @@ def main():
     picks = [files[int(i * (len(files) - 1) / 9)] for i in range(10)]
     # include standalone animations
     for p in ("1.apg", "2.apg", "3.apg"):
-        full = os.path.join(r"D:\software\dhsh\shdata\animation", p)
+        full = os.path.join(r"F:\tools\dhsh\shdata\animation", p)
         if os.path.exists(full):
             picks.append(full)
     rows = []

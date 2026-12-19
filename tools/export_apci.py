@@ -33,7 +33,7 @@ from dhsh.formats.apci import (  # noqa: E402
     APCIFormatError, blob_size, iter_items, parse_header, record_summary,
 )
 
-DEFAULT_INPUT = r"D:\software\dhsh\shdata\perinfo.pak"
+DEFAULT_INPUT = r"F:\tools\dhsh\shdata\perinfo.pak"
 
 
 def main() -> int:

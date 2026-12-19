@@ -20,7 +20,7 @@ from pathlib import Path
 from .pak import iter_pak, safe_relative_path
 from .nz import HEADER_SIZE, NZError, decompress, parse_header
 
-DEFAULT_SOURCE = Path(os.environ.get("DHSH_SOURCE", r"D:\software\dhsh\shdata"))
+DEFAULT_SOURCE = Path(os.environ.get("DHSH_SOURCE", r"F:\tools\dhsh\shdata"))
 
 
 def _paks(source: Path) -> list[Path]:

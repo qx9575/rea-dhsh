@@ -34,7 +34,7 @@ KEY_TABLE_SIZE = 0x1000
 _KEY = None
 
 
-def load_key(exe_path: str = r"D:\software\dhsh\shdata\Game.exe") -> bytes:
+def load_key(exe_path: str = r"F:\tools\dhsh\shdata\Game.exe") -> bytes:
     global _KEY
     if _KEY is None:
         with open(exe_path, "rb") as f:
@@ -98,7 +98,7 @@ MASTER_KEY_RAW = 0x644EB8  # 主密钥字符串（103B），磁盘文件偏移
 _STATIC = None
 
 
-def _load_static(exe_path: str = r"D:\software\dhsh\shdata\Game.exe"):
+def _load_static(exe_path: str = r"F:\tools\dhsh\shdata\Game.exe"):
     """读取 P 初值(72B) + S 盒初值(0x1000B) + 主密钥字符串。"""
     global _STATIC
     if _STATIC is None:
@@ -124,7 +124,7 @@ class Blowfish:
     F(x) = ((S1[x>>8&0xff] + S0[x&0xff]) ^ S2[x>>16&0xff]) + S3[x>>24]  (mod 2^32)
     """
 
-    def __init__(self, key: bytes, exe_path: str = r"D:\software\dhsh\shdata\Game.exe"):
+    def __init__(self, key: bytes, exe_path: str = r"F:\tools\dhsh\shdata\Game.exe"):
         p_init, s_init, _ = _load_static(exe_path)
         # 密钥编排 FUN_00819510：P[j] ^= (k[i3] | k[i2]<<8 | k[i4]<<16) << 8（循环）
         # 即 k[4j+3]<<8 | k[4j+2]<<16 | k[4j+1]<<24；每 4 字节组的首字节被跳过
@@ -273,7 +273,7 @@ def parse_login_plain(pt: bytes) -> dict:
             "session": session}
 
 
-def decode_c2s_stream(stream: bytes, exe_path: str = r"D:\software\dhsh\shdata\Game.exe",
+def decode_c2s_stream(stream: bytes, exe_path: str = r"F:\tools\dhsh\shdata\Game.exe",
                       ) -> list[dict]:
     """离线解密整条 c2s 重组流。返回逐帧 dict（含 ok/错误说明）。"""
     import hashlib

@@ -20,7 +20,7 @@ from dhsh.formats.a16 import decode_a16, rgb565_to_rgba  # noqa: E402
 from dhsh.nz_lzo import lzo1x_decompress  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = r"D:\software\dhsh\shdata"
+SRC = r"F:\tools\dhsh\shdata"
 OUT = os.path.join(ROOT, "extracted", "_batches", "s3-b2")
 REPORT = os.path.join(ROOT, "manifests", "batches", "b2-validation.json")
 

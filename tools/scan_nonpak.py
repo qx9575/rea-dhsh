@@ -38,7 +38,7 @@ from dhsh.formats.map import parse_map_ini  # noqa: E402
 from dhsh.formats.apg import parse_ag  # noqa: E402
 from dhsh.formats.pif import parse_pif  # noqa: E402
 
-DEFAULT_SOURCE = r"D:\software\dhsh\shdata"
+DEFAULT_SOURCE = r"F:\tools\dhsh\shdata"
 CATEGORIES = (
     ("sound", "sound"),
     ("font", "font"),

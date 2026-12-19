@@ -32,7 +32,7 @@ PYTHONIOENCODING=utf-8 python tools/art_pipeline/cli.py report
 
 | 参数 | 默认值 |
 |---|---|
-| `--shdata` | `D:\software\dhsh\shdata` |
+| `--shdata` | `F:\tools\dhsh\shdata` |
 | `--out` | `extracted/art_pipeline/` |
 | `--docs` | `docs/art-pipeline/` |
 | `--inventory` | `kimi_viewer_data/pak_inventory.json`（存在则用，缺失则实时扫 PAK） |

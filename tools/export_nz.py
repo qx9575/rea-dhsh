@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 from dhsh.nz import HEADER_SIZE, decompress, parse_header  # noqa: E402
 from dhsh.pak import safe_relative_path  # noqa: E402
 
-DEFAULT_SOURCE = os.environ.get("DHSH_SOURCE", r"D:\software\dhsh\shdata")
+DEFAULT_SOURCE = os.environ.get("DHSH_SOURCE", r"F:\tools\dhsh\shdata")
 DEFAULT_INVENTORY = os.path.join(ROOT, "pak_inventory.json")
 
 

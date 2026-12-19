@@ -13,7 +13,7 @@ from dhsh.formats.pif import parse_pif  # noqa: E402
 from dhsh.nz_lzo import lzo1x_decompress  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = r"D:\software\dhsh\shdata"
+SRC = r"F:\tools\dhsh\shdata"
 INV = json.load(open(os.path.join(ROOT, "pak_inventory.json"), encoding="utf-8"))
 REPORT = os.path.join(ROOT, "manifests", "batches", "pif-b0.json")
 

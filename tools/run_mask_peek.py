@@ -29,7 +29,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SNAPSHOT_TOOL = os.path.join(ROOT, "tools", "snapshot_gameexe.py")
-DEFAULT_SOURCE = r"D:\software\dhsh\shdata\Game.exe"
+DEFAULT_SOURCE = r"F:\tools\dhsh\shdata\Game.exe"
 SNAP_DIR = os.path.join(ROOT, "extracted", "gameexe-snapshots")
 RECORD = os.path.join(ROOT, "manifests", "batches", "gameexe-snapshots.json")
 OUT_DIR = os.path.join(ROOT, "manifests", "batches")

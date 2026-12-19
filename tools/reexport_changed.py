@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 from dhsh.nz import HEADER_SIZE, decompress, parse_header  # noqa: E402
 from dhsh.pak import safe_relative_path  # noqa: E402
 
-DEFAULT_SOURCE = r"D:\software\dhsh\shdata"
+DEFAULT_SOURCE = r"F:\tools\dhsh\shdata"
 
 
 def decode_entry(raw: bytes) -> tuple[bytes, int, int]:

@@ -26,7 +26,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-EXE = r"D:\software\dhsh\shdata\Game.exe"
+EXE = r"F:\tools\dhsh\shdata\Game.exe"
 
 # 挂钩点 VA 与期望字节（7a5e 构建，pefile 从磁盘提取）
 POINTS = {

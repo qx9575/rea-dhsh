@@ -25,7 +25,7 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_SOURCE = r"D:\software\dhsh\shdata\Game.exe"
+DEFAULT_SOURCE = r"F:\tools\dhsh\shdata\Game.exe"
 DEFAULT_DIR = os.path.join(ROOT, "extracted", "gameexe-snapshots")
 DEFAULT_RECORD = os.path.join(ROOT, "manifests", "batches",
                               "gameexe-snapshots.json")

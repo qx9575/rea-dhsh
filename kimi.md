@@ -1,6 +1,6 @@
 MSK/core 遮罩格式：剩余“消费端语义”复核任务
 
-目标：D:\software\dhsh\shdata\Game.exe
+目标：F:\tools\dhsh\shdata\Game.exe
 SHA-256 f6bf66d24a3523bb6a30541589fabea36bbceec84355463d8e2c99e3b7f16be9
 只读静态分析，不要运行游戏或其保护组件；不要修改目标文件。
 

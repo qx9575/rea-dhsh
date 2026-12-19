@@ -19,7 +19,7 @@ from dhsh import pak as dpak  # noqa: E402
 from dhsh import nz as dnz  # noqa: E402
 from dhsh.formats.scp import decode_scp  # noqa: E402
 
-DEFAULT_SHDATA = Path(os.environ.get("DHSH_SHDATA", r"D:\software\dhsh\shdata"))
+DEFAULT_SHDATA = Path(os.environ.get("DHSH_SHDATA", r"F:\tools\dhsh\shdata"))
 DEFAULT_INVENTORY = REPO_ROOT / "kimi_viewer_data" / "pak_inventory.json"
 DEFAULT_OUT = REPO_ROOT / "extracted" / "art_pipeline"
 DEFAULT_DOCS = REPO_ROOT / "docs" / "art-pipeline"

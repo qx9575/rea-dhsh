@@ -1,3 +1,4 @@
 {
-    "files.autoGuessEncoding": true
+    "files.autoGuessEncoding": true,
+    "cmake.sourceDirectory": "F:/rea-dhsh/rea-dhsh/client"
 }

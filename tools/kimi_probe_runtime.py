@@ -160,7 +160,7 @@ def main() -> int:
                   f"mem={mem[bad].tolist()} pred={p[bad].tolist()}")
 
     mem = read(h, addr(0xAB6350), 128)
-    ref = open(r"D:\software\dhsh\shdata\Game.exe", "rb").read()[0x6B6350:0x6B6350 + 128]
+    ref = open(r"F:\tools\dhsh\shdata\Game.exe", "rb").read()[0x6B6350:0x6B6350 + 128]
     print(f"IDCT prescale table in memory == file bytes: {mem == ref}")
     ctypes.windll.kernel32.CloseHandle(h)
     return 0

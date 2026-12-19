@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 # 索引与缓存默认放在「当前工作目录」下的专门目录，不找仓库根
 DATA_DIR_NAME = "kimi_viewer_data"
-DEFAULT_SHDATA = r"D:\software\dhsh\shdata"
+DEFAULT_SHDATA = r"F:\tools\dhsh\shdata"
 
 
 def build_parser() -> argparse.ArgumentParser:

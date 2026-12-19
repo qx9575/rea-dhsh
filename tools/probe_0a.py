@@ -28,7 +28,7 @@ from dhsh.nz import HEADER_SIZE, parse_header, decompress  # noqa: E402
 from dhsh.formats.apg import parse_ag  # noqa: E402
 from dhsh.formats.pif import parse_pif  # noqa: E402
 
-SOURCE = os.environ.get("DHSH_SOURCE", r"D:\software\dhsh\shdata")
+SOURCE = os.environ.get("DHSH_SOURCE", r"F:\tools\dhsh\shdata")
 INVENTORY = os.path.join(ROOT, "pak_inventory.json")
 
 TEXT_EXTS = {".scp", ".csv", ".lua", ".txt", ".ini", ".map", ".cfg"}

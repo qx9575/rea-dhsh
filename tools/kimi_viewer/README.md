@@ -3,7 +3,7 @@
 启动（仓库根目录）：
 
 ```
-python tools/kimi_viewer.py                      # 默认读 D:\software\dhsh\shdata
+python tools/kimi_viewer.py                      # 默认读 F:\tools\dhsh\shdata
 python tools/kimi_viewer.py --shdata <PAK目录>   # 指定其他目录
 ```
 
@@ -48,7 +48,7 @@ python tools/kimi_viewer.py export --pak config --mode payload --out extracted/c
 python tools/kimi_viewer.py export --pak config --mode raw --out extracted/config_raw
 
 # 指定自定义索引/缓存目录与清单路径
-python tools/kimi_viewer.py export --shdata D:\software\dhsh\shdata --inventory D:\cache\pak_inventory.json --cache-dir D:\cache --pak emotions --out extracted/emotions --manifest D:\cache\emotions.csv
+python tools/kimi_viewer.py export --shdata F:\tools\dhsh\shdata --inventory D:\cache\pak_inventory.json --cache-dir D:\cache --pak emotions --out extracted/emotions --manifest D:\cache\emotions.csv
 ```
 
 ### 导出模式与输出布局
@@ -80,7 +80,7 @@ python tools/kimi_viewer.py export --shdata D:\software\dhsh\shdata --inventory 
 
 | 参数 | 说明 |
 |---|---|
-| `--shdata DIR` | PAK 所在目录（默认 `D:\software\dhsh\shdata`） |
+| `--shdata DIR` | PAK 所在目录（默认 `F:\tools\dhsh\shdata`） |
 | `--inventory PATH` / `--cache-dir DIR` | 索引 JSON / 缓存配置目录（默认 `<cwd>/kimi_viewer_data/`） |
 | `--out DIR` | 输出根目录（默认 `<cwd>/kimi_viewer_export`） |
 | `--all` | 显式允许无过滤全量导出（无过滤且未加 `--all` 时拒绝执行，退出码 2） |

@@ -19,7 +19,7 @@ Reads (VA -> file offset via PE section headers):
 import struct
 import sys
 
-PATH = r"D:\software\dhsh\shdata\Game.exe"
+PATH = r"F:\tools\dhsh\shdata\Game.exe"
 
 
 def va_to_offset(pe: bytes, va: int) -> int:

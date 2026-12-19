@@ -40,7 +40,7 @@ from pathlib import Path
 DEFAULT_REPO_ROOT = Path(
     os.environ.get("DHSH_REPO_ROOT", r"D:\ai-work-flow\rea-dhsh"))
 DEFAULT_SHDATA = Path(
-    os.environ.get("DHSH_SHDATA", r"D:\software\dhsh\shdata"))
+    os.environ.get("DHSH_SHDATA", r"F:\tools\dhsh\shdata"))
 DEFAULT_MAP = "YingTianFu"
 MANIFEST_NAME = "client_map_cache.json"
 FORMAT_VERSION = 1
