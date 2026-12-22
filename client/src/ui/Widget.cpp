@@ -152,6 +152,19 @@ Widget::Widget(const ScpNode& node, std::string source_file,
     }
 }
 
+LogicalRect Widget::hit_bounds() const noexcept {
+    if (render_scale_ == 256 || !images_[0].has_value()) {
+        return bounds_;
+    }
+    const Image& source = *images_[0];
+    const auto width = static_cast<std::int32_t>(
+        (static_cast<std::uint64_t>(source.width) * render_scale_) >> 8);
+    const auto height = static_cast<std::int32_t>(
+        (static_cast<std::uint64_t>(source.height) * render_scale_) >> 8);
+    return {bounds_.x + (bounds_.width - width) / 2,
+        bounds_.y + bounds_.height - height, width, height};
+}
+
 const Image* Widget::image() const noexcept {
     return image(WidgetImageState::normal);
 }

@@ -139,6 +139,7 @@ add_library(dhsh_app
     platform/ItemDetailOverlay.cpp
     platform/MainChatBar.cpp
     platform/MainPanelHost.cpp
+    platform/MainToolbarHost.cpp
     platform/ScpChatWindow.cpp
     platform/Win32Window.cpp
 )

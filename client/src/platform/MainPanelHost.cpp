@@ -190,6 +190,10 @@ MainPanelHost::MainPanelHost(ScpWindows& windows, MessageBus& messages,
     synchronize_arrows("funcbtn_shortcut", "bar_funcbtn_show", "bar_funcbtn_hide");
 }
 
+void MainPanelHost::toggle_team() {
+    toggle_panel("team_worldteam", "ui/team/team_worldteam.scp");
+}
+
 void MainPanelHost::toggle_panel(std::string_view panel, std::string_view source) {
     ScpWindow* owner = nullptr;
     Widget* target = nullptr;

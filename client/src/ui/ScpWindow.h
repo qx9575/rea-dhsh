@@ -80,6 +80,7 @@ public:
     }
     FsLuaHost* lua_host() noexcept { return lua_host_.get(); }
     std::vector<UiMessage> message_declarations() const;
+    std::optional<std::string> hovered_tooltip() const;
 
     std::vector<LogicalRect> input_regions() const;
     // A visible combo dropdown (and its paired release) is modal across all
@@ -106,6 +107,7 @@ private:
     void load_image(Widget& widget);
     void load_image_path(Widget& widget, std::string path, WidgetImageState state);
     Widget* mutable_widget_for_node(const ScpNode* node);
+    bool render_tooltip(SoftwareRenderer& renderer);
     std::optional<std::size_t> hit_test(LogicalPoint point) const;
     std::vector<UiMessage> collect_messages(const Widget& widget, std::string_view type) const;
 
@@ -125,6 +127,7 @@ private:
     std::vector<std::string> diagnostics_;
     std::optional<std::size_t> pressed_;
     std::optional<std::size_t> hovered_;
+    std::optional<LogicalPoint> last_mouse_position_;
     const Widget* focused_edit_ = nullptr;
     WidgetBehavior* active_behavior_ = nullptr;
     bool popup_click_ = false;

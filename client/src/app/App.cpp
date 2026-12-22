@@ -18,6 +18,7 @@
 #include "platform/MainChatBar.h"
 #include "platform/ItemDetailOverlay.h"
 #include "platform/MainPanelHost.h"
+#include "platform/MainToolbarHost.h"
 #include "platform/OnlineCredentials.h"
 #include "platform/OnlineLoginDialogs.h"
 #include "platform/ScpChatWindow.h"
@@ -579,12 +580,14 @@ int App::run(int argc, char** argv) {
         // channel. Constructed once the bar window below has loaded.
         std::optional<MainChatBar> main_chat_bar;
         std::optional<MainPanelHost> main_panel_host;
+        std::optional<MainToolbarHost> main_toolbar_host;
         const auto load_scp_window = [&](std::string_view path)
             -> std::unique_ptr<ScpWindow> {
             try {
                 ScpLoadDiagnostics load_profile;
                 ScpDocument document = ScpParser::load(
                     resources, std::string(path), {}, &load_profile);
+                MainToolbarHost::resolve_func_shortcut_layout(document);
                 ScpWindowProfile window_profile;
                 auto scp_window = std::make_unique<ScpWindow>(std::move(document),
                     resources, scp_messages, ScpWindow::ImageDecoder{},
@@ -646,6 +649,12 @@ int App::run(int argc, char** argv) {
             }
         }
         main_panel_host.emplace(scp_windows, scp_messages, resources, load_scp_window);
+        main_toolbar_host.emplace(scp_windows, scp_messages, resources, load_scp_window,
+            [&main_panel_host] {
+                if (main_panel_host.has_value()) {
+                    main_panel_host->toggle_team();
+                }
+            });
         constexpr std::string_view acceptance_bulletin_path = "ui/login/bulletin2.scp";
         std::size_t acceptance_lua_calls = 0;
         const auto load_acceptance_bulletin = [&]() {
@@ -780,6 +789,10 @@ int App::run(int argc, char** argv) {
                         && !cursor_animation.frames.empty()) {
                         dirty = true;
                     }
+                }
+                if (main_toolbar_host.has_value()
+                    && main_toolbar_host->handle_event(event)) {
+                    dirty = true;
                 }
                 const bool ui_consumed = handle_scp_event(scp_windows, event);
                 if (!always_clear_input && !ui_consumed) {
@@ -1204,6 +1217,10 @@ int App::run(int argc, char** argv) {
                 previous.QuadPart, current.QuadPart, frequency.QuadPart);
             previous = current;
             const auto advance_start = DiagnosticClock::now();
+            if (main_toolbar_host.has_value()
+                && main_toolbar_host->advance(elapsed_ms)) {
+                dirty = true;
+            }
             animation_elapsed_ms += elapsed_ms;
             if (animation_elapsed_ms >= 1.0) {
                 const auto whole_ms = static_cast<std::uint32_t>(std::min(

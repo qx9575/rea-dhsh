@@ -300,6 +300,14 @@ target_compile_options(dhsh_test_scp_ui PRIVATE /utf-8)
 
 add_test(NAME scp_ui COMMAND dhsh_test_scp_ui)
 
+if(DEFINED ENV{DHSH_SHDATA} AND EXISTS "$ENV{DHSH_SHDATA}/800config.pak"
+    AND EXISTS "$ENV{DHSH_SHDATA}/config.pak" AND EXISTS "$ENV{DHSH_SHDATA}/ui.pak")
+    add_test(NAME scp_ui_real
+        COMMAND dhsh_test_scp_ui --real "$ENV{DHSH_SHDATA}")
+else()
+    message(STATUS "Real SCP UI test not registered: set DHSH_SHDATA with 800config/config/ui PAKs")
+endif()
+
 add_executable(dhsh_test_lua_host
     test_lua_host.cpp
 )

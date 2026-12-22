@@ -4,6 +4,7 @@
 #include "input/MapInput.h"
 #include "platform/MainChatBar.h"
 #include "platform/MainPanelHost.h"
+#include "platform/MainToolbarHost.h"
 #include "platform/ScpChatWindow.h"
 #include "render/SoftwareRenderer.h"
 #include "resource/NzDecoder.h"
@@ -605,9 +606,9 @@ void test_widgets_resources_render_and_coordinates() {
         "BMP/BMPPATH resources were not loaded");
     check(resources.reads == std::vector<std::string>{
               "ui/main/panel.a16", "ui/main/ok/default.tga",
-              "ui/main/ok/mouseon.tga", "ui/main/ok/pressed.tga",
-              "ui/main/ok/disable.tga"},
-        "widget normal/hover/pressed/disabled resource paths differ");
+              "ui/main/ok/mouseon2.tga", "ui/main/ok/mouseon.tga",
+              "ui/main/ok/pressed.tga", "ui/main/ok/disable.tga"},
+        "widget normal/notify/hover/pressed/disabled resource paths differ");
     check(!unknown->supported(), "unknown control silently became supported");
     bool unsupported_found = false;
     for (const std::string& diagnostic : window.diagnostics()) {
@@ -978,7 +979,7 @@ void test_scp_stage_diagnostics_cover_parser_and_window() {
             image.rgba = {std::byte{0xff}, std::byte{0}, std::byte{0}, std::byte{0xff}};
             return image;
         }, {}, &window_profile);
-    check(window.widgets().size() == 5 && window_profile.images == 5,
+    check(window.widgets().size() == 5 && window_profile.images == 6,
         "SCP window profile lost image, button-state or widget counts");
     check(window_profile.layout_ms >= 0 && window_profile.widget_setup_ms >= 0
             && window_profile.resource_read_ms >= 0 && window_profile.nz_decode_ms >= 0
@@ -3203,8 +3204,10 @@ struct RealAppChatFixture {
         : resources(shdata, {"800config.pak", "config.pak", "ui.pak"}) {
         const auto load_window = [this](std::string_view path) {
             ++load_counts[std::string(path)];
+            dhsh::ScpDocument document = dhsh::ScpParser::load(resources, std::string(path));
+            dhsh::MainToolbarHost::resolve_func_shortcut_layout(document);
             auto window = std::make_unique<dhsh::ScpWindow>(
-                dhsh::ScpParser::load(resources, std::string(path)), resources, bus);
+                std::move(document), resources, bus);
             window->set_chat_model(&model);
             return window;
         };
@@ -3227,6 +3230,11 @@ struct RealAppChatFixture {
         }
         check(bar != nullptr, "real App bar.scp did not load");
         main_panel_host.emplace(windows, bus, resources, load_window);
+        main_toolbar_host.emplace(windows, bus, resources, load_window, [this] {
+            if (main_panel_host.has_value()) {
+                main_panel_host->toggle_team();
+            }
+        });
     }
 
     void render(dhsh::SoftwareRenderer& renderer) {
@@ -3239,6 +3247,9 @@ struct RealAppChatFixture {
     }
 
     bool handle(const dhsh::WindowEvent& event) {
+        if (main_toolbar_host.has_value()) {
+            main_toolbar_host->handle_event(event);
+        }
         return dhsh::handle_scp_event(windows, event);
     }
 
@@ -3249,6 +3260,7 @@ struct RealAppChatFixture {
     dhsh::ScpWindows windows;
     std::optional<dhsh::MainChatBar> main_chat_bar;
     std::optional<dhsh::MainPanelHost> main_panel_host;
+    std::optional<dhsh::MainToolbarHost> main_toolbar_host;
     std::unordered_map<std::string, std::size_t> load_counts;
     dhsh::ScpWindow* bar = nullptr;
 };
@@ -3467,6 +3479,7 @@ void test_real_app_profiled_shortcut_arrow_initialization(const std::string& shd
         dhsh::ScpLoadDiagnostics load_profile;
         dhsh::ScpDocument document = dhsh::ScpParser::load(
             resources, std::string(path), {}, &load_profile);
+        dhsh::MainToolbarHost::resolve_func_shortcut_layout(document);
         dhsh::ScpWindowProfile window_profile;
         return std::make_unique<dhsh::ScpWindow>(std::move(document), resources, bus,
             dhsh::ScpWindow::ImageDecoder{}, dhsh::ScpWindowOptions{}, &window_profile);
@@ -4096,6 +4109,627 @@ void test_detached_chat_offline_preview_uses_real_enter_path() {
         "detached world preview must use the selected channel and remain visible");
 }
 
+void test_toolbar_hover_zoom_layout_formula() {
+    using Host = dhsh::MainToolbarHost;
+    check(Host::hovered_slot_index(400) == -1
+            && Host::hovered_slot_index(437) == 0
+            && Host::hovered_slot_index(499) == 2
+            && Host::hovered_slot_index(778) == -1,
+        "hovered_slot_index does not match 31px slots from x=437");
+    check(Host::hover_scale_for_distance(0) == 192
+            && Host::hover_scale_for_distance(96) == 128
+            && Host::hover_scale_for_distance(-48) == 144
+            && Host::scaled_icon_size(128) == 32
+            && Host::scaled_icon_size(144) == 36
+            && Host::scaled_icon_size(192) == 48,
+        "R=96 Q8.8 hover scale formula mismatch");
+
+    const dhsh::ScpNode dummy_node;
+    dhsh::Widget scaled_button(&dummy_node, "toolbar.scp", {437, 568, 31, 32}, true);
+    dhsh::Image icon;
+    icon.width = icon.height = 64;
+    icon.rgba.assign(64U * 64U * 4U, std::byte{0xff});
+    scaled_button.set_image(icon);
+    scaled_button.set_render_scale(128);
+    check(scaled_button.hit_bounds() == dhsh::LogicalRect{437, 568, 32, 32},
+        "32px scaled button must sit at y=568 with bottom edge 600");
+    scaled_button.set_render_scale(192);
+    check(scaled_button.hit_bounds() == dhsh::LogicalRect{429, 552, 48, 48},
+        "48px scaled button must sit at y=552 with bottom edge 600 and centered x");
+    scaled_button.set_render_scale(170);
+    check(scaled_button.hit_bounds() == dhsh::LogicalRect{432, 558, 42, 42},
+        "42px scaled button must sit at y=558 with bottom edge 600");
+    // Parent/child draw-left-edge parity at middle scales: hovered main
+    // buttons and submenu children both use the scaled width as their bounds
+    // width, so both hit rects share x exactly (covers scale values like
+    // 143/151/168 that slot-confined hover cannot reach while the menu
+    // stays open).
+    for (std::uint32_t scale : {143U, 151U, 168U}) {
+        const int w = static_cast<int>(Host::scaled_icon_size(scale));
+        dhsh::Widget parent_button(&dummy_node, "toolbar.scp",
+            {437, 568, w, 32}, true);
+        parent_button.set_image(icon);
+        parent_button.set_render_scale(scale);
+        dhsh::Widget child_button(&dummy_node, "toolbar.scp",
+            {437, 536, w, 32}, true);
+        child_button.set_image(icon);
+        child_button.set_render_scale(scale);
+        const dhsh::LogicalRect parent_hit = parent_button.hit_bounds();
+        const dhsh::LogicalRect child_hit = child_button.hit_bounds();
+        check(parent_hit == dhsh::LogicalRect{437, 600 - w, w, w}
+                && child_hit.x == parent_hit.x && child_hit.width == w
+                && child_hit.height == w && child_hit.y + w == 568,
+            "parent/child must share the same draw left edge at middle scales");
+    }
+
+    const auto idle = Host::compute_toolbar_layout(400);
+    for (int i = 0; i < 11; ++i) {
+        check(idle[i].x == 437 + 31 * i && idle[i].width == 31 && idle[i].scale == 128,
+            "idle toolbar slots must sit at 437+31*i with scale 128");
+    }
+
+    // Every slot derives scale from d=abs(cursor_x-cx_i), cx_i=452+31*i.
+    // Only the slot whose center equals cursor_x reaches 192.
+    const auto clan = Host::compute_toolbar_layout(669);
+    check(clan[7].x == 646 && clan[7].width == 48 && clan[7].scale == 192,
+        "clan center hover must reach 192 without a +11 coordinate offset");
+    for (int i = 0; i < 11; ++i) {
+        const auto expected = Host::hover_scale_for_distance(669 - (452 + 31 * i));
+        check(clan[i].scale == expected
+                && clan[i].width == static_cast<int>(Host::scaled_icon_size(expected)),
+            "each slot scale/width must come from its base-center distance");
+        if (i > 0) {
+            check(clan[i].x == clan[i - 1].x + clan[i - 1].width,
+                "right neighbors must accumulate adjacent scaled widths");
+        }
+    }
+    check(clan[6].scale == Host::hover_scale_for_distance(31)
+            && clan[8].scale == Host::hover_scale_for_distance(31)
+            && clan[6].scale == clan[8].scale,
+        "symmetric neighbors at d=31 must share the same bump scale");
+
+    // Moving inside the same slot updates scale instead of sticking at 192.
+    const auto clan_off = Host::compute_toolbar_layout(655);
+    check(clan_off[7].scale == Host::hover_scale_for_distance(14)
+            && clan_off[7].scale < 192 && clan_off[7].scale > 128,
+        "off-center move inside clan slot must lower its scale below 192");
+    int forced_192 = 0;
+    for (const auto& slot : clan_off) {
+        if (slot.scale == 192) ++forced_192;
+    }
+    check(forced_192 == 0, "no slot may be hardcoded to 192 off-center");
+
+    // Crossing the slot 2/3 boundary must be continuous from either side.
+    const auto left_edge = Host::compute_toolbar_layout(529);
+    const auto right_edge = Host::compute_toolbar_layout(530);
+    for (int i = 0; i < 11; ++i) {
+        check(left_edge[i].width == right_edge[i].width
+                && std::abs(left_edge[i].x - right_edge[i].x) <= 1,
+            "crossing a 31px slot boundary must not jump the horizontal bump");
+    }
+    // Sweeping across the boundary lets both adjacent buttons reach 192 at
+    // their own centers while the neighbor stays below 192.
+    const auto star = Host::compute_toolbar_layout(514);
+    const auto pop = Host::compute_toolbar_layout(545);
+    check(star[2].scale == 192 && star[3].scale < 192
+            && pop[3].scale == 192 && pop[2].scale < 192,
+        "adjacent buttons on both sides of a boundary must each reach 192 at center");
+
+    int prev_peak = -1;
+    for (int x = 437; x < 778; ++x) {
+        const auto sweep = Host::compute_toolbar_layout(x);
+        int peak = 0;
+        for (int i = 1; i < 11; ++i) {
+            if (sweep[i].scale > sweep[peak].scale) peak = i;
+        }
+        check(peak == Host::hovered_slot_index(x),
+            "horizontal sweep peak must follow the cursor slot");
+        if (prev_peak >= 0) {
+            check(std::abs(peak - prev_peak) <= 1,
+                "sweep peak must move continuously across adjacent slots");
+        }
+        prev_peak = peak;
+    }
+    const auto reset = Host::compute_toolbar_layout(400);
+    for (int i = 0; i < 11; ++i) {
+        check(reset[i].x == 437 + 31 * i && reset[i].width == 31 && reset[i].scale == 128,
+            "leaving the toolbar must reset every slot to scale 128");
+    }
+}
+
+void test_hover_tooltip_renders_multiline_and_color_prefix() {
+    const std::string source = R"SCP(WINDOW TYPE=WIN
+ NAME = "root"
+ RECT = 0,0,200,200
+ WINDOW TYPE=BUTTON
+  NAME = "tip_button"
+  RECT = 100,100,32,32
+  BMPPATH = "ui/test/tip"
+  TIPS = "魔星降世 #red当前可进行时运卜卦"
+ END
+ WINDOW TYPE=BUTTON
+  NAME = "tip_multiline"
+  RECT = 10,150,32,32
+  BMPPATH = "ui/test/tip"
+  TIPS = "物品\n快捷键：ALT-E"
+ END
+ WINDOW TYPE=BUTTON
+  NAME = "tip_long"
+  RECT = 760,100,32,32
+  BMPPATH = "ui/test/tip"
+  TIPS = "您需要在星神附体中装备任意一个突破4级的金卡或红卡，并消耗任意一张10级金卡及1080副本积分，方可解锁星主功能。"
+ END
+END
+)SCP";
+    MapResources resources;
+    resources.add("ui/test/tip/default.tga", "x");
+    const auto decoder = [](std::string_view, std::span<const std::byte>) {
+        dhsh::Image image;
+        image.width = image.height = 32;
+        image.rgba.assign(32U * 32U * 4U, std::byte{0xff});
+        return image;
+    };
+    dhsh::MessageBus bus;
+    dhsh::ScpWindow window(dhsh::ScpParser::parse(bytes(source), "tips.scp"),
+        resources, bus, decoder);
+    const auto fill_white = [](dhsh::SoftwareRenderer& renderer) {
+        dhsh::Image white;
+        white.width = 800;
+        white.height = 600;
+        white.rgba.assign(800U * 600U * 4U, std::byte{255});
+        renderer.draw(white, 0, 0);
+    };
+    const auto pixel_at = [](const dhsh::SoftwareRenderer& renderer, int x, int y) {
+        const std::size_t offset = (static_cast<std::size_t>(y) * 800 + x) * 4;
+        return std::array<int, 4>{
+            std::to_integer<int>(renderer.target().rgba[offset]),
+            std::to_integer<int>(renderer.target().rgba[offset + 1]),
+            std::to_integer<int>(renderer.target().rgba[offset + 2]),
+            std::to_integer<int>(renderer.target().rgba[offset + 3])};
+    };
+
+    check(!window.hovered_tooltip().has_value(),
+        "tooltip must be empty before any hover");
+    window.handle_event(mouse_event(dhsh::WindowEvent::Type::mouse_move, {116, 116}));
+    check(window.hovered_tooltip()
+            == std::optional<std::string>{"魔星降世 #red当前可进行时运卜卦"},
+        "hovering a TIPS button did not expose its inline-color tooltip text");
+    dhsh::SoftwareRenderer renderer(800, 600);
+    fill_white(renderer);
+    check(window.render_popups(renderer),
+        "render_popups did not draw the hovered tooltip");
+    // RealTipMgr mode 1: 1 line -> box_w = text_w + 6, box_h = 15 + 4 = 19.
+    // Box starts at (116, 97) with NO border; padding is x+3 / y+2.
+    check(pixel_at(renderer, 116, 97) == std::array<int, 4>{124, 124, 124, 255}
+            && pixel_at(renderer, 118, 98) == std::array<int, 4>{124, 124, 124, 255},
+        "borderless tooltip corner/padding must be 50% black (alpha 131) over white");
+    bool found_efefef_text = false;
+    bool found_glyph_shadow = false;
+    bool found_inline_red_text = false;
+    for (int y = 97; y < 116; ++y) {
+        for (int x = 116; x < 360; ++x) {
+            const auto p = pixel_at(renderer, x, y);
+            if (p[0] >= 235 && p[0] <= 243 && p[1] == p[0] && p[2] == p[0]) {
+                found_efefef_text = true;
+            }
+            if (p[0] < 40 && p[1] < 40 && p[2] < 40) {
+                found_glyph_shadow = true;
+            }
+            if (p[0] > 200 && p[1] < 40 && p[2] < 60 && x > 175) {
+                found_inline_red_text = true;
+            }
+        }
+    }
+    check(found_efefef_text && found_glyph_shadow,
+        "tooltip must draw #EFEFEF glyphs with a dark glyph shadow");
+    check(found_inline_red_text,
+        "tooltip must support mid-string #red spans alongside #EFEFEF text");
+
+    window.handle_event(mouse_event(dhsh::WindowEvent::Type::mouse_move, {26, 166}));
+    check(window.hovered_tooltip() == std::optional<std::string>{"物品\n快捷键：ALT-E"},
+        "multi-line TIPS text was not preserved");
+    dhsh::SoftwareRenderer multi(800, 600);
+    fill_white(multi);
+    check(window.render_popups(multi), "multi-line tooltip did not render");
+    // 2 lines -> box_h = 30 + 4 = 34; box rows 132..165, borderless.
+    check(pixel_at(multi, 26, 132) == std::array<int, 4>{124, 124, 124, 255}
+            && pixel_at(multi, 27, 133) == std::array<int, 4>{124, 124, 124, 255}
+            && pixel_at(multi, 26, 166) == std::array<int, 4>{255, 255, 255, 255},
+        "two-line borderless tooltip must use 15px pitch with y+2 padding");
+
+    window.handle_event(mouse_event(dhsh::WindowEvent::Type::mouse_move, {770, 116}));
+    dhsh::SoftwareRenderer clamped(800, 600);
+    fill_white(clamped);
+    check(window.render_popups(clamped), "long tooltip did not render");
+    // MeasureText wraps at 324px and caps box width at 330px: 770 + 330 > 800
+    // flips the box to the left of the cursor instead of clipping at x=799.
+    check(pixel_at(clamped, 799, 100) == std::array<int, 4>{255, 255, 255, 255}
+            && pixel_at(clamped, 769, 100) != std::array<int, 4>{255, 255, 255, 255}
+            && pixel_at(clamped, 770, 100) == std::array<int, 4>{255, 255, 255, 255},
+        "324px wrap / 330px box cap must keep long tooltips inside the viewport");
+    check(pixel_at(clamped, 769, 83) == std::array<int, 4>{124, 124, 124, 255}
+            && pixel_at(clamped, 769, 81) == std::array<int, 4>{255, 255, 255, 255}
+            && pixel_at(clamped, 771, 83) == std::array<int, 4>{255, 255, 255, 255}
+            && pixel_at(clamped, 769, 116) == std::array<int, 4>{255, 255, 255, 255},
+        "0x16 long tooltip must wrap at 324px into 2 lines (box_h=34, top y=82)");
+
+    window.handle_event(mouse_event(dhsh::WindowEvent::Type::mouse_move, {500, 300}));
+    check(!window.hovered_tooltip().has_value(),
+        "moving off the button did not clear the tooltip");
+    dhsh::SoftwareRenderer cleared(800, 600);
+    check(!window.render_popups(cleared),
+        "tooltip kept drawing after the hover ended");
+}
+
+void test_real_app_main_toolbar_buttons_and_hover_submenus(const std::string& shdata) {
+    RealAppChatFixture app(shdata);
+    const dhsh::Widget* toolbar = real_app_widget(app, "barwnd_toolbar");
+    const dhsh::Widget* bar_bg = real_app_widget(app, "barwnd_toolbar_bg");
+    check(toolbar != nullptr && toolbar->bounds() == dhsh::LogicalRect{426, 568, 374, 32},
+        "WBarWnd root must be (426,568,374,32)");
+    check(bar_bg != nullptr && bar_bg->bounds() == dhsh::LogicalRect{426, 582, 376, 24}
+            && bar_bg->image() != nullptr && bar_bg->image()->width == 376
+            && bar_bg->image()->height == 24,
+        "bkbmp_800 must draw at native 376x24 aligned to (426,582)");
+    check(real_app_widget(app, "barwnd_toolbar_submenu_bg") == nullptr,
+        "vertical submenus must not have a horizontal blue background");
+
+    struct ExpectedMain {
+        const char* name;
+        const char* tips;
+    };
+    constexpr ExpectedMain kMain[] = {
+        {"barwnd_toolbar_attr", "人物状态\n快捷键：ALT-W"},
+        {"barwnd_toolbar_pocket", "物品\n快捷键：ALT-E"},
+        {"barwnd_toolbar_starpalace", "星宫图鉴"},
+        {"barwnd_toolbar_pop1", nullptr},
+        {"barwnd_toolbar_magic", "魔星降世 #red当前可进行时运卜卦"},
+        {"barwnd_toolbar_team", "组队\n快捷键：ALT-T"},
+        {"barwnd_toolbar_task", "任务\n快捷键：ALT-Q"},
+        {"barwnd_toolbar_clan", "家族\n快捷键：ALT-J"},
+        {"barwnd_toolbar_friend", "好友\n快捷键：ALT-F"},
+        {"barwnd_toolbar_shop", "元宝商店"},
+        {"barwnd_toolbar_mail", "信箱\n快捷键：ALT-L"},
+    };
+    for (std::size_t index = 0; index < std::size(kMain); ++index) {
+        const dhsh::Widget* button = real_app_widget(app, kMain[index].name);
+        const dhsh::LogicalRect expected{437 + static_cast<int>(index) * 31, 568, 31, 32};
+        check(button != nullptr && button->visible() && button->supported()
+                && button->bounds() == expected && button->render_scale() == 128,
+            std::string("bottom toolbar button slot mismatch: ") + kMain[index].name);
+        for (const auto state : {dhsh::WidgetImageState::normal,
+                 dhsh::WidgetImageState::hover, dhsh::WidgetImageState::pressed}) {
+            const dhsh::Image* image = button->image(state);
+            check(image != nullptr && image->width == 64 && image->height == 64,
+                std::string("toolbar button must keep native 64x64 source for zoom: ")
+                    + kMain[index].name);
+        }
+        if (kMain[index].tips != nullptr) {
+            check(button->node().property("TIPS") != nullptr
+                    && dhsh::scp_unquote(*button->node().property("TIPS")) == kMain[index].tips,
+                std::string("bottom toolbar tooltip mismatch: ") + kMain[index].name);
+        } else {
+            check(button->node().property("TIPS") == nullptr,
+                "pop1 must keep its empty native tooltip");
+        }
+    }
+
+    struct ExpectedSubmenu {
+        const char* parent;
+        std::vector<std::pair<const char*, const char*>> children;
+    };
+    const std::vector<ExpectedSubmenu> submenus = {
+        {"barwnd_toolbar_starpalace",
+            {{"barwnd_toolbar_starlegend", "星宿传说"},
+                {"barwnd_toolbar_stargod", "星神降临"},
+                {"barwnd_toolbar_starmoon",
+                    "您需要在星神附体中装备任意一个突破4级的金卡或红卡，并消耗任意一张10级金卡及1080副本积分，方可解锁星主功能。"},
+                {"barwnd_toolbar_xingpan", "星盘"}}},
+        {"barwnd_toolbar_pop1",
+            {{"barwnd_toolbar_trade", "交易\n快捷键：ALT-X"},
+                {"barwnd_toolbar_give", "给予\n快捷键：ALT-G"}}},
+        {"barwnd_toolbar_magic", {{"barwnd_toolbar_xingmingjuan", "星命卷"}}},
+        {"barwnd_toolbar_task", {{"barwnd_toolbar_dailytask", "今日任务"}}},
+        {"barwnd_toolbar_clan",
+            {{"barwnd_toolbar_faction", "帮派\n快捷键：ALT-B"}, {"barwnd_toolbar_camp", "阵营"}}},
+        {"barwnd_toolbar_friend", {{"barwnd_toolbar_home", "家园"}}},
+        {"barwnd_toolbar_shop", {{"barwnd_toolbar_changwantequan", "畅玩特权"}}},
+    };
+    const std::size_t window_count = app.windows.size();
+    for (const ExpectedSubmenu& menu : submenus) {
+        const dhsh::Widget* parent = real_app_widget(app, menu.parent);
+        check(parent != nullptr, std::string("missing submenu parent: ") + menu.parent);
+        for (const auto& [child_name, tip] : menu.children) {
+            const dhsh::Widget* child = real_app_widget(app, child_name);
+            check(child != nullptr && !child->visible(),
+                std::string("submenu button must start hidden: ") + child_name);
+        }
+        const dhsh::LogicalRect slot = parent->bounds();
+        check(parent->hit_bounds() == dhsh::LogicalRect{slot.x, 568, 32, 32},
+            std::string("resting 32px button hit rect must sit at y=568: ") + menu.parent);
+        app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move,
+            {slot.x + slot.width / 2, slot.y + 16}));
+        check(parent->render_scale() == 192
+                && parent->hit_bounds() == dhsh::LogicalRect{slot.x - 8, 552, 48, 48},
+            std::string("hovered 48px button hit rect must sit at y=552 with bottom 600: ")
+                + menu.parent);
+        const int parent_x = parent->bounds().x;
+        for (std::size_t index = 0; index < menu.children.size(); ++index) {
+            const dhsh::Widget* child = real_app_widget(app, menu.children[index].first);
+            const dhsh::LogicalRect hit = child != nullptr ? child->hit_bounds() : dhsh::LogicalRect{};
+            check(child != nullptr && child->visible() && child->supported()
+                    && child->render_scale() == 192
+                    && child->bounds().x == parent_x
+                    && child->bounds().width == parent->bounds().width
+                    && child->bounds().y == 528 - 40 * static_cast<int>(index)
+                    && hit == dhsh::LogicalRect{parent_x,
+                        512 - 40 * static_cast<int>(index), 48, 48}
+                    && hit.x == parent->hit_bounds().x
+                    && dhsh::scp_unquote(*child->node().property("TIPS"))
+                        == menu.children[index].second,
+                std::string("vertical submenu child bottom-aligned hit mismatch: ")
+                    + menu.children[index].first);
+        }
+        // Parent and children must stay in lock-step at every scale: same
+        // base address, same scaled width (identical draw left edge), same
+        // render scale, and the dynamic (slot_h + scaled_h) / 2 Y step.
+        const auto check_sync = [&](int distance) {
+            app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move,
+                {slot.x + slot.width / 2 - distance, slot.y + 16}));
+            const std::uint32_t expected = dhsh::MainToolbarHost::hover_scale_for_distance(distance);
+            const int h = static_cast<int>(dhsh::MainToolbarHost::scaled_icon_size(expected));
+            const int step_y = (32 + h) / 2;
+            const dhsh::LogicalRect parent_hit = parent->hit_bounds();
+            check(parent->render_scale() == expected && parent_hit.height == h
+                    && parent_hit.y + parent_hit.height == 600,
+                std::string("parent scale/height mismatch at d=")
+                    + std::to_string(distance) + ": " + menu.parent);
+            for (std::size_t index = 0; index < menu.children.size(); ++index) {
+                const dhsh::Widget* child = real_app_widget(app, menu.children[index].first);
+                const dhsh::LogicalRect child_hit = child->hit_bounds();
+                check(child->visible() && child->render_scale() == expected
+                        && child->bounds().x == parent->bounds().x
+                        && child->bounds().width == parent->bounds().width
+                        && child_hit.x == parent_hit.x
+                        && child_hit.width == parent_hit.width
+                        && child_hit.height == h
+                        && child_hit.y + child_hit.height
+                            == 600 - step_y * static_cast<int>(index + 1),
+                    std::string("submenu sync mismatch (child ")
+                        + menu.children[index].first + ") at d="
+                        + std::to_string(distance));
+            }
+            return h;
+        };
+        // Sliding in from the left edge keeps parent/children in lock-step at
+        // every scale and grows the child column monotonically.
+        int previous_h = 0;
+        int growth_steps = 0;
+        for (int distance = 15; distance >= 1; --distance) {
+            const int h = check_sync(distance);
+            check(h >= previous_h,
+                std::string("sliding toward the center must not shrink the submenu: ")
+                    + menu.parent);
+            if (h > previous_h) ++growth_steps;
+            previous_h = h;
+        }
+        check(growth_steps >= 3,
+            std::string("sliding toward the center must grow the submenu in steps: ")
+                + menu.parent);
+        // Back to the exact center (48px appears immediately when jumped to).
+        app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move,
+            {slot.x + slot.width / 2, slot.y + 16}));
+        check(parent->render_scale() == 192
+                && real_app_widget(app, menu.children[0].first)->hit_bounds().height == 48,
+            std::string("jumping straight to center must show the full 48px stack: ")
+                + menu.parent);
+        // Moving onto a child keeps the whole stack and main-button zoom alive.
+        const dhsh::LogicalRect first_hit = real_app_widget(app, menu.children[0].first)->hit_bounds();
+        app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move,
+            {first_hit.x + 24, first_hit.y + 24}));
+        check(parent->render_scale() == 192, "moving into child dropped main-button zoom");
+        for (const auto& [child_name, tip] : menu.children) {
+            check(real_app_widget(app, child_name)->visible(),
+                std::string("moving into the vertical stack hid a sibling: ") + child_name);
+        }
+        if (std::string_view(menu.parent) == "barwnd_toolbar_pop1") {
+            real_app_click(app, "barwnd_toolbar_pop1");
+            check(real_app_widget(app, "team_worldteam") == nullptr
+                    && app.windows.size() == window_count,
+                "pop1 click must not open any panel");
+        }
+        // Moving straight onto another main button switches immediately.
+        const dhsh::Widget* attr = real_app_widget(app, "barwnd_toolbar_attr");
+        app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move, {452, 584}));
+        check(attr->render_scale() == 192,
+            "moving to another main button must zoom that button immediately");
+        for (const auto& [child_name, tip] : menu.children) {
+            check(!real_app_widget(app, child_name)->visible(),
+                std::string("switching main buttons must hide previous children: ") + child_name);
+        }
+        // Leaving both the main button and the stack hides and resets to 128.
+        app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move, {400, 300}));
+        for (std::size_t index = 0; index < std::size(kMain); ++index) {
+            const dhsh::Widget* button = real_app_widget(app, kMain[index].name);
+            check(button->render_scale() == 128
+                    && button->bounds() == dhsh::LogicalRect{
+                        437 + static_cast<int>(index) * 31, 568, 31, 32},
+                "leaving the toolbar did not reset all main buttons to 128");
+        }
+        for (const auto& [child_name, tip] : menu.children) {
+            check(!real_app_widget(app, child_name)->visible(),
+                std::string("leaving the toolbar did not hide submenu child: ") + child_name);
+        }
+    }
+    // Clicking a hover-only container must not pin its submenu open.
+    app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move, {545, 584}));
+    real_app_click(app, "barwnd_toolbar_pop1");
+    app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move, {545, 300}));
+    check(!real_app_widget(app, "barwnd_toolbar_trade")->visible()
+            && !real_app_widget(app, "barwnd_toolbar_give")->visible(),
+        "clicking pop1 must not pin its submenu after the cursor leaves");
+
+    real_app_expect_toggle(app, "barwnd_toolbar_team", "team_worldteam");
+}
+
+void test_real_app_toolbar_notification_flash_and_stop(const std::string& shdata) {
+    RealAppChatFixture app(shdata);
+    auto& host = *app.main_toolbar_host;
+    check(host.notification_enabled("barwnd_toolbar_task")
+            && host.notification_enabled("barwnd_toolbar_friend"),
+        "offline default must enable task and friend notifications");
+    for (const char* other : {"barwnd_toolbar_team", "barwnd_toolbar_shop",
+             "barwnd_toolbar_mail", "barwnd_toolbar_clan", "barwnd_toolbar_magic"}) {
+        check(!host.notification_enabled(other),
+            std::string("notification must not default on without evidence: ") + other);
+    }
+    const dhsh::Widget* task = real_app_widget(app, "barwnd_toolbar_task");
+    const dhsh::Widget* friend_btn = real_app_widget(app, "barwnd_toolbar_friend");
+    check(task->image(dhsh::WidgetImageState::notify) != nullptr
+            && task->image(dhsh::WidgetImageState::notify)->width == 64
+            && friend_btn->image(dhsh::WidgetImageState::notify) != nullptr,
+        "task and friend must load real mouseon2.tga into the notify slot");
+
+    // 500ms phase toggle driven purely by advance(), with no mouse movement.
+    check(task->notification_phase(), "notification starts on mouseon2 phase");
+    check(!host.advance(250.0) && task->notification_phase(),
+        "250ms must not flip the 500ms notification phase");
+    check(host.advance(250.0) && !task->notification_phase()
+            && !friend_btn->notification_phase(),
+        "500ms tick must flip task and friend to the default phase");
+    dhsh::SoftwareRenderer star_off(800, 600);
+    app.render(star_off);
+    check(host.advance(500.0) && task->notification_phase(),
+        "1000ms tick must flip task and friend back to mouseon2");
+    dhsh::SoftwareRenderer star_on(800, 600);
+    app.render(star_on);
+    const dhsh::LogicalRect task_bounds = task->bounds();
+    bool star_diff = false;
+    for (int y = task_bounds.y; y < task_bounds.y + task_bounds.height; ++y) {
+        for (int x = task_bounds.x; x < task_bounds.x + task_bounds.width; ++x) {
+            const std::size_t off = (static_cast<std::size_t>(y) * 800 + x) * 4;
+            if (star_on.target().rgba[off] != star_off.target().rgba[off]
+                || star_on.target().rgba[off + 1] != star_off.target().rgba[off + 1]) {
+                star_diff = true;
+            }
+        }
+    }
+    check(star_diff, "500ms advance must repaint the yellow-star pixels inside the button rect");
+
+    // Hover is independent: zoom/hover wins visually while phase keeps ticking.
+    app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move, {638, 580}));
+    check(task->render_scale() == 192, "task must zoom on hover");
+    check(host.advance(500.0) && !task->notification_phase()
+            && task->render_scale() == 192,
+        "hover must not pause or reset the notification phase");
+    app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move, {400, 300}));
+
+    // Opening the corresponding panel stops that button's notification.
+    real_app_click(app, "barwnd_toolbar_task");
+    check(!host.notification_enabled("barwnd_toolbar_task")
+            && !task->notification_phase() && !task->notification_enabled(),
+        "opening task must stop its notification");
+    real_app_click(app, "barwnd_toolbar_friend");
+    check(!host.notification_enabled("barwnd_toolbar_friend"),
+        "opening friend must stop its notification");
+    check(!host.advance(600.0), "no active notifications should report no visual change");
+
+    // Other buttons can opt in, and opening team stops it while toggling team_worldteam.
+    host.set_notification("barwnd_toolbar_team", true);
+    check(host.notification_enabled("barwnd_toolbar_team") && host.advance(500.0),
+        "set_notification must enable reusable 500ms flash on other buttons");
+    app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move, {638, 580}));
+    const dhsh::LogicalRect team_hit = real_app_widget(app, "barwnd_toolbar_team")->hit_bounds();
+    const auto team_scale = dhsh::MainToolbarHost::hover_scale_for_distance(31);
+    const int team_h = static_cast<int>(dhsh::MainToolbarHost::scaled_icon_size(team_scale));
+    check(team_hit.height == team_h && team_hit.y + team_hit.height == 600
+            && team_hit.y < 568,
+        "scaled neighbor team button must stay bottom-aligned at y=600");
+    dhsh::SoftwareRenderer team_phase_a(800, 600);
+    app.render(team_phase_a);
+    host.advance(500.0);
+    dhsh::SoftwareRenderer team_phase_b(800, 600);
+    app.render(team_phase_b);
+    bool team_star_diff = false;
+    for (int y = team_hit.y; y < team_hit.y + team_hit.height && !team_star_diff; ++y) {
+        for (int x = team_hit.x; x < team_hit.x + team_hit.width; ++x) {
+            const std::size_t off = (static_cast<std::size_t>(y) * 800 + x) * 4;
+            if (team_phase_a.target().rgba[off] != team_phase_b.target().rgba[off]
+                || team_phase_a.target().rgba[off + 1] != team_phase_b.target().rgba[off + 1]) {
+                team_star_diff = true;
+                break;
+            }
+        }
+    }
+    check(team_star_diff, "scaled neighbor notification must repaint yellow-star pixels");
+    app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move, {400, 300}));
+    real_app_expect_toggle(app, "barwnd_toolbar_team", "team_worldteam");
+    check(!host.notification_enabled("barwnd_toolbar_team"),
+        "opening team_worldteam must stop the team notification");
+}
+
+void test_real_app_minimap_rows_layout_and_func_shortcut_toggle(const std::string& shdata) {
+    RealAppChatFixture app(shdata);
+    struct ExpectedRow1 {
+        const char* name;
+        dhsh::LogicalRect bounds;
+    };
+    constexpr ExpectedRow1 kRow1[] = {
+        {"redenvelopebtn_btn", {629, 130, 32, 32}},
+        {"honeymoonbtn_open", {669, 130, 32, 24}},
+        {"Btn_PetSmashEggBtn", {704, 130, 32, 24}},
+        {"reparetipbar", {730, 129, 32, 32}},
+        {"rankbtn_open", {760, 130, 32, 24}},
+    };
+    for (const ExpectedRow1& item : kRow1) {
+        const dhsh::Widget* widget = real_app_widget(app, item.name);
+        check(widget != nullptr && widget->visible() && widget->supported()
+                && widget->bounds() == item.bounds && widget->image() != nullptr,
+            std::string("minimap-bottom row 1 button mismatch: ") + item.name);
+    }
+    const dhsh::Widget* equip = real_app_widget(app, "reparetipbar");
+    app.handle(mouse_event(dhsh::WindowEvent::Type::mouse_move, {746, 145}));
+    bool found_equip_tip = false;
+    for (const auto& window : app.windows) {
+        const auto tip = window->hovered_tooltip();
+        if (tip.has_value() && *tip == "#blue你的装备状态良好~") {
+            found_equip_tip = true;
+        }
+    }
+    check(found_equip_tip && equip != nullptr,
+        "equipment durability control did not expose its native TIPS");
+
+    constexpr const char* kRow2[] = {
+        "seriesFestivalBtn", "nhwcBtn", "relationshipBtn", "battleRankingBtn",
+        "clanActivityBtn", "crosssrvfbBtn", "activityBtn", "searchBtn",
+    };
+    for (std::size_t index = 0; index < std::size(kRow2); ++index) {
+        const dhsh::Widget* widget = real_app_widget(app, kRow2[index]);
+        check(widget != nullptr && widget->visible() && widget->supported()
+                && widget->image() != nullptr
+                && widget->bounds() == dhsh::LogicalRect{
+                    473 + static_cast<int>(index) * 38, 162, 32, 24},
+            std::string("funcbtn_shortcut row 2 button mismatch: ") + kRow2[index]);
+    }
+
+    const dhsh::Widget* functions = real_app_widget(app, "funcbtn_shortcut");
+    check(functions != nullptr && functions->visible(),
+        "funcbtn_shortcut should start expanded in the fixture");
+    real_app_click(app, "bar_funcbtn_hide");
+    for (const char* name : kRow2) {
+        check(!real_app_widget(app, name)->visible(),
+            std::string("collapsing funcbtn_shortcut left a visible button: ") + name);
+    }
+    check(real_app_widget(app, "bar_funcbtn_show")->visible()
+            && !real_app_widget(app, "bar_funcbtn_hide")->visible(),
+        "collapsing funcbtn_shortcut did not switch the arrow to bar_funcbtn_show");
+    real_app_click(app, "bar_funcbtn_show");
+    for (const char* name : kRow2) {
+        check(real_app_widget(app, name)->visible(),
+            std::string("expanding funcbtn_shortcut did not restore button: ") + name);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -4159,6 +4793,8 @@ int main(int argc, char** argv) {
         {"main bar preview invalidates visible detached window", test_main_bar_preview_invalidates_visible_detached_window},
         {"main chat bar offline preview uses real Enter path", test_main_chat_bar_offline_preview_uses_real_enter_path},
         {"detached chat offline preview uses real Enter path", test_detached_chat_offline_preview_uses_real_enter_path},
+        {"toolbar hover zoom layout formula", test_toolbar_hover_zoom_layout_formula},
+        {"hover tooltip renders multiline and color prefix", test_hover_tooltip_renders_multiline_and_color_prefix},
     };
     if (argc == 3 && std::string_view(argv[1]) == "--real") {
         const std::string shdata = argv[2];
@@ -4188,6 +4824,12 @@ int main(int argc, char** argv) {
             [shdata] { test_real_app_internal_close_buttons_hide_and_reopen_panels(shdata); });
         tests.emplace_back("real App shortcut arrows toggle bars and input",
             [shdata] { test_real_app_shortcut_arrows_toggle_bars_and_input(shdata); });
+        tests.emplace_back("real App main toolbar buttons and hover submenus",
+            [shdata] { test_real_app_main_toolbar_buttons_and_hover_submenus(shdata); });
+        tests.emplace_back("real App toolbar notification flash and stop",
+            [shdata] { test_real_app_toolbar_notification_flash_and_stop(shdata); });
+        tests.emplace_back("real App minimap rows layout and func shortcut toggle",
+            [shdata] { test_real_app_minimap_rows_layout_and_func_shortcut_toggle(shdata); });
     } else if (argc != 1) {
         std::cerr << "usage: dhsh_test_scp_ui [--real <shdata-directory>]\n";
         return 2;

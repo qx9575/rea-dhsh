@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import struct
 
+# 旧 1.50.22 基线地址；1.50.31+ / 1.50.42 为 VA 0x00A46420（文件偏移 0x646420），
+# 与 client/src/network/GameCrypto.cpp 的 kS2cKeyTable 一致。
 KEY_TABLE_VA = 0x00A43EB8
 KEY_TABLE_RAW = KEY_TABLE_VA - 0x400000   # .rdata identity 映射
 KEY_TABLE_SIZE = 0x1000

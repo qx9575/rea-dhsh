@@ -24,6 +24,8 @@ public:
     MainPanelHost(const MainPanelHost&) = delete;
     MainPanelHost& operator=(const MainPanelHost&) = delete;
 
+    void toggle_team();
+
 private:
     void toggle_panel(std::string_view panel, std::string_view source);
     void close_panel(std::string_view panel);

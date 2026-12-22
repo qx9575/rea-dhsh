@@ -26,3 +26,13 @@
   补充：如果新会话要复现当前角色，用 --career 4 --advance 0 --mount-tier 0 --gender 1   
   --head 450 --equip 1400 --equip 2450 --equip 8400 --equip 9450 --equip 11450 --equip  
   4400。
+
+  补充（2026-12-20 原版 Game.exe 1.50.42 工具栏联合补录产物，今晚不再分析）：
+  - 录屏目录：F:\rea-dhsh\rea-dhsh\.rea\toolbar_rec_22260_20261220-235132
+  - 内存日志：F:\rea-dhsh\rea-dhsh\.rea\action-correlate-22260-20261220-235136.jsonl
+  待办：
+  1) 先核验两路产物完整性与各阶段命中情况；
+  2) 再分析星宫 4 个子项（尤其 0x18 名称）、好友家园与 ALT-F、魔星动态 #red 提示、
+     任务 ALT-Q 以及 tooltip 精确样式；
+  3) 之后修正 client MainToolbarHost 底框对齐、提示文本/样式、垂直子菜单、
+     悬停缩放与邻居联动，并做视觉对比。

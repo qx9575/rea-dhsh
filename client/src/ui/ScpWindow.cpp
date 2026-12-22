@@ -193,6 +193,225 @@ COLORREF text_color(const Widget& widget) {
     return scp_color_property(widget.node(), "TEXTCOLOR").value_or(RGB(255, 255, 255));
 }
 
+std::wstring tooltip_wide_text(std::string_view text) {
+    if (text.empty()) {
+        return {};
+    }
+    const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (length <= 0) {
+        return {};
+    }
+    std::wstring wide(static_cast<std::size_t>(length), L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
+        static_cast<int>(text.size()), wide.data(), length);
+    return wide;
+}
+
+int measure_tooltip_width(std::string_view text) {
+    const std::wstring wide = tooltip_wide_text(text);
+    if (wide.empty()) {
+        return 0;
+    }
+    HDC dc = CreateCompatibleDC(nullptr);
+    HFONT font = create_default_ui_font();
+    if (dc == nullptr || font == nullptr) {
+        if (font != nullptr) {
+            DeleteObject(font);
+        }
+        if (dc != nullptr) {
+            DeleteDC(dc);
+        }
+        return static_cast<int>(wide.size()) * 12;
+    }
+    const HGDIOBJ old_font = SelectObject(dc, font);
+    SIZE size{};
+    GetTextExtentPoint32W(dc, wide.data(), static_cast<int>(wide.size()), &size);
+    if (old_font != nullptr) {
+        SelectObject(dc, old_font);
+    }
+    DeleteObject(font);
+    DeleteDC(dc);
+    return size.cx;
+}
+
+// RealTipMgr mode 1 (Game.exe 0x8c8d60): #EFEFEF glyphs with a dark shadow,
+// 324px wrap width, box = text + 6 x text + 4 capped at 330px wide.
+constexpr COLORREF kTipDefaultColor = RGB(0xEF, 0xEF, 0xEF);
+constexpr COLORREF kTipShadowColor = RGB(0, 0, 0);
+constexpr int kTipMaxTextWidth = 324;
+constexpr int kTipMaxBoxWidth = 330;
+constexpr int kTipPaddingX = 3;
+constexpr int kTipPaddingY = 2;
+constexpr int kTipLineHeight = 15;
+
+struct TipSpan {
+    std::string text;
+    COLORREF color = kTipDefaultColor;
+    int width = 0;
+};
+
+struct TipLine {
+    std::vector<TipSpan> spans;
+    int width = 0;
+};
+
+struct TipChar {
+    std::string utf8;
+    COLORREF color = kTipDefaultColor;
+    int width = 0;
+    bool break_after = false;
+};
+
+std::optional<COLORREF> tooltip_color_tag(std::string_view text) {
+    constexpr std::pair<std::string_view, COLORREF> tags[] = {
+        {"#red", RGB(248, 0, 32)},
+        {"#blue", RGB(96, 176, 255)},
+        {"#yellow", RGB(255, 232, 96)},
+        {"#orange", RGB(255, 176, 64)},
+        {"#green", RGB(96, 224, 96)},
+        {"#white", kTipDefaultColor},
+    };
+    for (const auto& [tag, color] : tags) {
+        if (text.size() >= tag.size() && lower(text.substr(0, tag.size())) == tag) {
+            return color;
+        }
+    }
+    return std::nullopt;
+}
+
+void append_tip_chars(std::string_view text, COLORREF color, std::vector<TipChar>& out) {
+    for (std::size_t offset = 0; offset < text.size();) {
+        const std::size_t next = utf8_advance(text, offset, 1);
+        TipChar ch{std::string(text.substr(offset, next - offset)), color,
+            measure_tooltip_width(text.substr(offset, next - offset)), false};
+        const auto first = static_cast<unsigned char>(ch.utf8[0]);
+        ch.break_after = ch.utf8 == " " || first >= 0x80U;
+        out.push_back(std::move(ch));
+        offset = next;
+    }
+}
+
+TipLine make_tip_line(const std::vector<TipChar>& chars, std::size_t begin, std::size_t end) {
+    TipLine line;
+    for (std::size_t index = begin; index < end; ++index) {
+        if (!line.spans.empty() && line.spans.back().color == chars[index].color) {
+            line.spans.back().text += chars[index].utf8;
+            line.spans.back().width += chars[index].width;
+        } else {
+            line.spans.push_back(TipSpan{chars[index].utf8, chars[index].color,
+                chars[index].width});
+        }
+        line.width += chars[index].width;
+    }
+    return line;
+}
+
+std::vector<TipLine> wrap_tip_logical_line(const std::vector<TipChar>& chars) {
+    std::vector<TipLine> lines;
+    std::size_t start = 0;
+    while (start < chars.size()) {
+        int width = 0;
+        std::size_t cursor = start;
+        std::size_t last_break = start;
+        bool has_break = false;
+        while (cursor < chars.size()) {
+            if (cursor > start && width + chars[cursor].width > kTipMaxTextWidth) {
+                break;
+            }
+            width += chars[cursor].width;
+            if (chars[cursor].break_after && cursor + 1 < chars.size()) {
+                last_break = cursor + 1;
+                has_break = true;
+            }
+            ++cursor;
+            if (cursor < chars.size() && width + chars[cursor].width > kTipMaxTextWidth
+                && has_break && last_break > start
+                && static_cast<unsigned char>(chars[cursor].utf8[0]) < 0x80U) {
+                cursor = last_break;
+                break;
+            }
+        }
+        if (cursor == start) {
+            ++cursor;
+        }
+        std::size_t next_start = cursor;
+        while (next_start < chars.size() && chars[next_start].utf8 == " ") {
+            ++next_start;
+        }
+        lines.push_back(make_tip_line(chars, start, cursor));
+        start = next_start;
+    }
+    return lines;
+}
+
+std::vector<TipLine> parse_tooltip_lines(std::string_view body) {
+    std::vector<TipLine> lines;
+    std::size_t line_start = 0;
+    while (line_start <= body.size()) {
+        const std::size_t line_end = body.find('\n', line_start);
+        std::string_view raw_line(body.data() + line_start,
+            (line_end == std::string_view::npos ? body.size() : line_end) - line_start);
+        if (!raw_line.empty() && raw_line.back() == '\r') {
+            raw_line.remove_suffix(1);
+        }
+        std::vector<TipChar> chars;
+        COLORREF color = kTipDefaultColor;
+        std::size_t pos = 0;
+        while (pos < raw_line.size()) {
+            if (raw_line[pos] == '#') {
+                if (const auto tag_color = tooltip_color_tag(raw_line.substr(pos))) {
+                    color = *tag_color;
+                    pos += 4;
+                    continue;
+                }
+            }
+            const std::size_t next_tag = raw_line.find('#', pos);
+            const std::size_t stop = next_tag == std::string_view::npos
+                ? raw_line.size() : next_tag;
+            if (stop > pos) {
+                append_tip_chars(raw_line.substr(pos, stop - pos), color, chars);
+            }
+            pos = stop;
+        }
+        if (!chars.empty()) {
+            std::vector<TipLine> wrapped = wrap_tip_logical_line(chars);
+            for (auto& line : wrapped) {
+                lines.push_back(std::move(line));
+            }
+        }
+        if (line_end == std::string_view::npos) {
+            break;
+        }
+        line_start = line_end + 1;
+    }
+    return lines;
+}
+
+Image scale_image_nearest(const Image& source, std::uint32_t width, std::uint32_t height) {
+    if (width == 0 || height == 0 || source.width == 0 || source.height == 0) {
+        return {};
+    }
+    Image result;
+    result.width = width;
+    result.height = height;
+    result.rgba.resize(static_cast<std::size_t>(width) * height * 4);
+    for (std::uint32_t y = 0; y < height; ++y) {
+        const std::uint32_t source_y = static_cast<std::uint32_t>(
+            static_cast<std::uint64_t>(y) * source.height / height);
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const std::uint32_t source_x = static_cast<std::uint32_t>(
+                static_cast<std::uint64_t>(x) * source.width / width);
+            const std::size_t src = (static_cast<std::size_t>(source_y) * source.width + source_x) * 4;
+            const std::size_t dst = (static_cast<std::size_t>(y) * width + x) * 4;
+            for (std::size_t channel = 0; channel < 4; ++channel) {
+                result.rgba[dst + channel] = source.rgba[src + channel];
+            }
+        }
+    }
+    return result;
+}
+
 Image rasterize_text(const Widget& widget, const LogicalRect& clip) {
     return rasterize_text_image(widget.text(), widget.bounds(), clip,
         text_color(widget));
@@ -406,6 +625,7 @@ void ScpWindow::load_image(Widget& widget) {
         const std::string base = scp_unquote(*value);
         constexpr std::pair<WidgetImageState, const char*> states[] = {
             {WidgetImageState::normal, "default.tga"},
+            {WidgetImageState::notify, "mouseon2.tga"},
             {WidgetImageState::hover, "mouseon.tga"},
             {WidgetImageState::pressed, "pressed.tga"},
             {WidgetImageState::disabled, "disable.tga"},
@@ -729,9 +949,11 @@ void ScpWindow::build_behaviors() {
 std::vector<LogicalRect> ScpWindow::input_regions() const {
     std::vector<LogicalRect> result;
     for (const Widget& widget : widgets_) {
-        if (widget.intercepts_input() && widget.bounds().width > 0
-            && widget.bounds().height > 0) {
-            result.push_back(widget.bounds());
+        if (widget.intercepts_input()) {
+            const LogicalRect bounds = widget.hit_bounds();
+            if (bounds.width > 0 && bounds.height > 0) {
+                result.push_back(bounds);
+            }
         }
     }
     return result;
@@ -740,7 +962,7 @@ std::vector<LogicalRect> ScpWindow::input_regions() const {
 std::optional<std::size_t> ScpWindow::hit_test(LogicalPoint point) const {
     for (std::size_t index = widgets_.size(); index > 0; --index) {
         const Widget& widget = widgets_[index - 1];
-        if (widget.intercepts_input() && widget.bounds().contains(point)) {
+        if (widget.intercepts_input() && widget.hit_bounds().contains(point)) {
             return index - 1;
         }
     }
@@ -782,6 +1004,33 @@ std::vector<UiMessage> ScpWindow::message_declarations() const {
         }
     }
     return result;
+}
+
+std::optional<std::string> ScpWindow::hovered_tooltip() const {
+    if (!hovered_.has_value() || *hovered_ >= widgets_.size()) {
+        return std::nullopt;
+    }
+    const Widget& widget = widgets_[*hovered_];
+    if (!widget.visible() || !widget.enabled() || !widget.tooltip_enabled()) {
+        return std::nullopt;
+    }
+    const ScpNode* node = &widget.node();
+    while (node != nullptr) {
+        if (const std::string* value = node->property("TIPS")) {
+            std::string text = scp_unquote(*value);
+            for (std::size_t escape = 0;
+                 (escape = text.find("\\n", escape)) != std::string::npos;
+                 ++escape) {
+                text.replace(escape, 2, "\n");
+            }
+            if (!text.empty()) {
+                return text;
+            }
+        }
+        const auto parent = parent_nodes_.find(node);
+        node = parent == parent_nodes_.end() ? nullptr : parent->second;
+    }
+    return std::nullopt;
 }
 
 bool ScpWindow::handle_event(const WindowEvent& event) {
@@ -833,6 +1082,7 @@ bool ScpWindow::handle_event(const WindowEvent& event) {
         return false;
     }
     const LogicalPoint point = *event.logical_position;
+    last_mouse_position_ = point;
 
     // An open combo box dropdown owns the click before regular hit testing:
     // a row click selects, a click anywhere else just closes the popup. The
@@ -957,7 +1207,9 @@ bool ScpWindow::handle_event(const WindowEvent& event) {
         return hit.has_value();
     }
     if (event.type == Type::mouse_move) {
-        hovered_ = hit.has_value() && widgets_[*hit].type() == WidgetType::button
+        hovered_ = hit.has_value() && widgets_[*hit].enabled()
+                && (widgets_[*hit].type() == WidgetType::button
+                    || widgets_[*hit].node().property("TIPS") != nullptr)
             ? hit : std::nullopt;
         if (active_behavior_ != nullptr && active_behavior_->on_mouse_move(point)) {
             return true;
@@ -978,10 +1230,22 @@ bool ScpWindow::render(SoftwareRenderer& renderer) {
             ? WidgetImageState::disabled
             : pressed_ == index ? WidgetImageState::pressed
             : hovered_ == index ? WidgetImageState::hover
-            : WidgetImageState::normal;
+            : (widget.notification_enabled() && widget.notification_phase())
+                ? WidgetImageState::notify
+                : WidgetImageState::normal;
         if (const Image* image = widget.image(state)) {
-            changed = renderer.draw(*image, widget.bounds().x, widget.bounds().y)
-                || changed;
+            if (widget.render_scale() != 256) {
+                const auto width = static_cast<std::uint32_t>(
+                    (static_cast<std::uint64_t>(image->width) * widget.render_scale()) >> 8);
+                const auto height = static_cast<std::uint32_t>(
+                    (static_cast<std::uint64_t>(image->height) * widget.render_scale()) >> 8);
+                const Image scaled = scale_image_nearest(*image, width, height);
+                const LogicalRect hit = widget.hit_bounds();
+                changed = renderer.draw(scaled, hit.x, hit.y) || changed;
+            } else {
+                changed = renderer.draw(*image, widget.bounds().x, widget.bounds().y)
+                    || changed;
+            }
         }
         if (WidgetBehavior* behavior = behavior_for_node(&widget.node());
             behavior != nullptr && dynamic_cast<ComboBox*>(behavior) == nullptr) {
@@ -1033,6 +1297,76 @@ bool ScpWindow::render_popups(SoftwareRenderer& renderer) {
         auto* combo = dynamic_cast<ComboBox*>(behavior.get());
         if (combo != nullptr) {
             changed = combo->render_dropdown(renderer) || changed;
+        }
+    }
+    changed = render_tooltip(renderer) || changed;
+    return changed;
+}
+
+bool ScpWindow::render_tooltip(SoftwareRenderer& renderer) {
+    const std::optional<std::string> raw = hovered_tooltip();
+    if (!raw.has_value() || !hovered_.has_value() || *hovered_ >= widgets_.size()) {
+        return false;
+    }
+    const std::vector<TipLine> lines = parse_tooltip_lines(*raw);
+    if (lines.empty()) {
+        return false;
+    }
+    // RealTipMgr mode 1: borderless 50% black overlay, x+3/y+2 padding,
+    // 15px line pitch, anchored at (mouse_x, mouse_y - box_h).
+    constexpr std::uint8_t kTranslucency = 131;
+    int text_width = 0;
+    for (const TipLine& line : lines) {
+        text_width = std::max(text_width, line.width);
+    }
+    const int box_width = std::min(kTipMaxBoxWidth, text_width + 2 * kTipPaddingX);
+    const int box_height = static_cast<int>(lines.size()) * kTipLineHeight
+        + 2 * kTipPaddingY;
+    const LogicalRect& anchor = widgets_[*hovered_].hit_bounds();
+    const LogicalPoint mouse = last_mouse_position_.value_or(LogicalPoint{
+        anchor.x + anchor.width / 2, anchor.y});
+    const int max_x = std::max(0, static_cast<int>(renderer.width()) - box_width);
+    const int max_y = std::max(0, static_cast<int>(renderer.height()) - box_height);
+    int box_x = mouse.x;
+    if (box_x + box_width > static_cast<int>(renderer.width())) {
+        box_x = mouse.x - box_width;
+    }
+    box_x = std::clamp(box_x, 0, max_x);
+    const int box_y = std::clamp(mouse.y - box_height, 0, max_y);
+
+    Image panel;
+    panel.width = static_cast<std::uint32_t>(box_width);
+    panel.height = static_cast<std::uint32_t>(box_height);
+    panel.rgba.resize(static_cast<std::size_t>(box_width) * box_height * 4);
+    for (std::size_t offset = 0; offset < panel.rgba.size(); offset += 4) {
+        panel.rgba[offset] = std::byte{0};
+        panel.rgba[offset + 1] = std::byte{0};
+        panel.rgba[offset + 2] = std::byte{0};
+        panel.rgba[offset + 3] = std::byte{kTranslucency};
+    }
+    bool changed = renderer.draw(panel, box_x, box_y);
+    for (std::size_t index = 0; index < lines.size(); ++index) {
+        const TipLine& line = lines[index];
+        int span_x = box_x + kTipPaddingX;
+        const int span_y = box_y + kTipPaddingY
+            + static_cast<int>(index) * kTipLineHeight;
+        for (const TipSpan& span : line.spans) {
+            const int span_width = std::max(1, span.width);
+            const LogicalRect shadow_bounds{1, 1, span_width, kTipLineHeight};
+            const LogicalRect shadow_clip{0, 0, span_width + 2, kTipLineHeight + 2};
+            const Image shadow = rasterize_text_image(
+                span.text, shadow_bounds, shadow_clip, kTipShadowColor);
+            if (shadow.width != 0 && shadow.height != 0) {
+                changed = renderer.draw(shadow, span_x, span_y) || changed;
+            }
+            const LogicalRect glyph_bounds{0, 0, span_width + 1, kTipLineHeight};
+            const LogicalRect glyph_clip{0, 0, span_width + 1, kTipLineHeight + 1};
+            const Image glyph = rasterize_text_image(
+                span.text, glyph_bounds, glyph_clip, span.color);
+            if (glyph.width != 0 && glyph.height != 0) {
+                changed = renderer.draw(glyph, span_x, span_y) || changed;
+            }
+            span_x += span.width;
         }
     }
     return changed;

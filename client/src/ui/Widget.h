@@ -45,6 +45,7 @@ enum class WidgetImageState : std::size_t {
     hover = 1,
     pressed = 2,
     disabled = 3,
+    notify = 4,
 };
 
 class Widget {
@@ -67,6 +68,12 @@ public:
     bool supported() const noexcept { return type_ != WidgetType::unsupported; }
     bool visible() const noexcept { return visible_; }
     bool enabled() const noexcept { return enabled_; }
+    // Q8.8 render zoom used by native code-laid-out buttons (256 = 1.0x).
+    // Scaled images center horizontally in bounds() and align their bottom
+    // edge to bounds().bottom (WBarBtn mode 2 grows upward from y=600).
+    void set_render_scale(std::uint32_t scale_q8) noexcept { render_scale_ = scale_q8; }
+    std::uint32_t render_scale() const noexcept { return render_scale_; }
+    LogicalRect hit_bounds() const noexcept;
     const Image* image() const noexcept;
     const Image* image(WidgetImageState state) const noexcept;
     bool intercepts_input() const noexcept;
@@ -85,6 +92,19 @@ public:
         visible_ = parent_visible_ && local_visible_;
     }
     void set_enabled(bool enabled) noexcept { enabled_ = enabled; }
+    void set_tooltip_enabled(bool enabled) noexcept { tooltip_enabled_ = enabled; }
+    bool tooltip_enabled() const noexcept { return tooltip_enabled_; }
+    // Notification flash state (native slot 1 = mouseon2.tga). Independent of
+    // hover: ScpWindow renders hover first while the phase timer keeps running.
+    void set_notification_enabled(bool enabled) noexcept {
+        notification_enabled_ = enabled;
+        if (!enabled) {
+            notification_phase_ = false;
+        }
+    }
+    bool notification_enabled() const noexcept { return notification_enabled_; }
+    void set_notification_phase(bool on) noexcept { notification_phase_ = on; }
+    bool notification_phase() const noexcept { return notification_phase_; }
     // Shifts the widget without resizing; descendants keep their own
     // offsets, so callers move whole subtrees via ScpWindow.
     void translate(LogicalPoint delta) noexcept {
@@ -112,7 +132,11 @@ private:
     bool local_visible_ = true;
     bool visible_ = true;
     bool enabled_ = true;
-    std::array<std::optional<Image>, 4> images_;
+    bool tooltip_enabled_ = true;
+    bool notification_enabled_ = false;
+    bool notification_phase_ = false;
+    std::uint32_t render_scale_ = 256;
+    std::array<std::optional<Image>, 5> images_;
 };
 
 // Parses an "r,g,b" SCP color property such as TEXTCOLOR.
