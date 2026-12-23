@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -49,6 +50,9 @@ struct ScpDocument {
     std::vector<std::string> warnings;
     std::vector<std::string> scripts;
     std::vector<std::string> free_text;
+    // Numeric #define name -> canonical decimal value collected from this
+    // file and (for load()) its included SCP files.
+    std::unordered_map<std::string, std::string> defines;
 };
 
 class ScpParser {

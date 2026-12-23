@@ -61,11 +61,22 @@ add_library(dhsh_ui
     script/FsLuaHost.cpp
     script/LuaVm.cpp
     script/ScpParser.cpp
+    ui/CheckBox.cpp
     ui/ComboBox.cpp
+    ui/ImageList.cpp
+    ui/ListView.cpp
     ui/ListViewEx.cpp
+    ui/LocalRadioGroup.cpp
     ui/MessageBus.cpp
+    ui/RateBar.cpp
+    ui/RadioGroup.cpp
     ui/RichEdit.cpp
+    ui/RichText.cpp
+    ui/ScrollControl.cpp
     ui/ScpWindow.cpp
+    ui/Spin.cpp
+    ui/TreeView.cpp
+    ui/TxtList.cpp
     ui/Widget.cpp
 )
 

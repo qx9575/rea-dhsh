@@ -273,6 +273,41 @@ void test_lookup_is_deterministic_across_instances() {
     }
 }
 
+void test_config_and_800config_tree_aliases() {
+    TempDir dir;
+    dir.write("800config.pak", build_pak({
+        {"ui/friend.scp", text("overlay-friend")},
+    }));
+    dir.write("config.pak", build_pak({
+        {"ui/friend.scp", text("base-friend")},
+        {"ui/baseonly.scp", text("base-only")},
+    }));
+    dir.write("ui.pak", build_pak({
+        {"ui/bar.scp", text("ui-bar")},
+    }));
+
+    dhsh::PakResourceProvider provider(
+        dir.path(), {"800config.pak", "config.pak", "ui.pak"});
+
+    check(as_text(provider.bytes("ui/friend.scp")) == "overlay-friend",
+        "plain logical path no longer honors mount priority");
+    check(as_text(provider.bytes("config/ui/friend.scp")) == "base-friend",
+        "config/ alias did not resolve to config.pak base entry");
+    check(as_text(provider.bytes("CONFIG\\UI\\FRIEND.SCP")) == "base-friend",
+        "config/ alias was not case/separator normalized");
+    check(as_text(provider.bytes("800config/ui/friend.scp")) == "overlay-friend",
+        "800config/ alias did not resolve to 800config.pak entry");
+    check(as_text(provider.bytes("config/ui/baseonly.scp")) == "base-only",
+        "config/ alias failed for entry absent from overlay");
+
+    const auto sources = provider.sources("config/ui/friend.scp");
+    check(sources.size() == 1 && sources[0].pak == "config.pak"
+            && sources[0].path == "ui/friend.scp",
+        "config/ alias sources reported wrong archive or entry path");
+    check(!provider.exists("config/ui/bar.scp"),
+        "config/ alias leaked entries from non-config archives");
+}
+
 } // namespace
 
 int main() {
@@ -283,6 +318,7 @@ int main() {
         {"duplicate sources keep mount order", test_duplicate_paths_keep_all_sources_and_first_mount_wins},
         {"in-archive duplicates keep entry order", test_duplicate_paths_within_one_archive_keep_entry_order},
         {"lookup is deterministic", test_lookup_is_deterministic_across_instances},
+        {"config and 800config tree aliases", test_config_and_800config_tree_aliases},
     };
 
     bool passed = true;

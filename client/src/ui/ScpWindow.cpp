@@ -1,4 +1,14 @@
 #include "ui/ScpWindow.h"
+#include "ui/ControlCommon.h"
+#include "ui/LocalRadioGroup.h"
+#include "ui/ListView.h"
+#include "ui/RadioGroup.h"
+#include "ui/RichText.h"
+#include "ui/RateBar.h"
+#include "ui/ScrollControl.h"
+#include "ui/Spin.h"
+#include "ui/TreeView.h"
+#include "ui/TxtList.h"
 
 #include "formats/A16.h"
 #include "formats/Apg.h"
@@ -14,6 +24,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -190,6 +201,9 @@ Image decode_tga(std::span<const std::byte> data) {
 }
 
 COLORREF text_color(const Widget& widget) {
+    if (auto override_color = widget.text_color_override()) {
+        return *override_color;
+    }
     return scp_color_property(widget.node(), "TEXTCOLOR").value_or(RGB(255, 255, 255));
 }
 
@@ -414,12 +428,14 @@ Image scale_image_nearest(const Image& source, std::uint32_t width, std::uint32_
 
 Image rasterize_text(const Widget& widget, const LogicalRect& clip) {
     return rasterize_text_image(widget.text(), widget.bounds(), clip,
-        text_color(widget));
+        text_color(widget), widget.text_centered());
 }
 
 enum class MessageAction {
     code,
     show_hide,
+    show,
+    hide,
 };
 
 struct MessageDeclaration {
@@ -427,45 +443,213 @@ struct MessageDeclaration {
     int value = 0;
     std::string code;
     MessageAction action = MessageAction::code;
+    bool parent_search = false;
 };
 
-std::optional<MessageDeclaration> parse_message(const std::string& value) {
-    std::size_t position = 0;
-    const auto token = [&]() {
-        while (position < value.size()
-            && std::isspace(static_cast<unsigned char>(value[position]))) {
-            ++position;
+struct MessageToken {
+    std::string text;
+    std::size_t begin = 0;
+    std::size_t end = 0;
+};
+
+std::vector<MessageToken> message_tokens(std::string_view value) {
+    std::vector<MessageToken> tokens;
+    std::size_t pos = 0;
+    while (pos < value.size()) {
+        while (pos < value.size()
+            && std::isspace(static_cast<unsigned char>(value[pos]))) {
+            ++pos;
         }
-        const std::size_t start = position;
-        while (position < value.size()
-            && !std::isspace(static_cast<unsigned char>(value[position]))) {
-            ++position;
+        if (pos >= value.size()) {
+            break;
         }
-        return value.substr(start, position - start);
-    };
-    MessageDeclaration result;
-    result.type = token();
-    const std::string number = token();
-    if (result.type.empty() || number.empty()) {
-        return std::nullopt;
+        const std::size_t begin = pos;
+        if (value[pos] == '"') {
+            ++pos;
+            bool escaped = false;
+            while (pos < value.size()) {
+                const char c = value[pos++];
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    break;
+                }
+            }
+        } else {
+            while (pos < value.size()
+                && !std::isspace(static_cast<unsigned char>(value[pos]))) {
+                ++pos;
+            }
+        }
+        tokens.push_back({std::string(value.substr(begin, pos - begin)),
+            begin, pos});
+    }
+    return tokens;
+}
+
+bool parse_message_int(const std::string& text,
+    const std::unordered_map<std::string, std::string>* defines, int& out) {
+    const std::string token = trim(scp_unquote(text));
+    const std::string* numeric_text = &token;
+    if (defines != nullptr) {
+        const auto it = defines->find(token);
+        if (it != defines->end()) numeric_text = &it->second;
     }
     try {
         std::size_t consumed = 0;
-        result.value = std::stoi(number, &consumed);
-        if (consumed != number.size()) {
+        const bool hex = numeric_text->find("0x") != std::string::npos
+            || numeric_text->find("0X") != std::string::npos;
+        const long long value = std::stoll(*numeric_text, &consumed, hex ? 16 : 10);
+        if (consumed != numeric_text->size()
+            || value < std::numeric_limits<int>::min()
+            || value > std::numeric_limits<int>::max()) {
+            return false;
+        }
+        out = static_cast<int>(value);
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+std::optional<MessageDeclaration> parse_message(const std::string& value,
+    const std::unordered_map<std::string, std::string>* defines = nullptr) {
+    const std::vector<MessageToken> tokens = message_tokens(value);
+    if (tokens.size() < 3 || tokens[0].text.empty()) {
+        return std::nullopt;
+    }
+    MessageDeclaration result;
+    result.type = tokens[0].text;
+    if (!parse_message_int(tokens[1].text, defines, result.value)) {
+        return std::nullopt;
+    }
+    const std::string& action = tokens[2].text;
+    const std::string rest = trim(std::string_view(value).substr(tokens[2].end));
+    if (action == "CODE" || action == "SHOWHIDE") {
+        result.action = action == "SHOWHIDE" ? MessageAction::show_hide
+            : MessageAction::code;
+        result.code = scp_unquote(rest);
+        return result.code.empty() ? std::nullopt : std::optional(result);
+    }
+    // Native MESSAGE / PARSEARCHMESSAGE sub-message actions carry
+    // "<target>" FSM_SHOW <0|1> <arg> or "<target>" FSM_SWITCHSHOW <a> <b>.
+    // For FSM_SHOW the first string after the action keyword is the window
+    // whose visibility changes (verified against friend/normal2/palace tab
+    // rows); the trailing token is the secondary context argument.
+    if (action == "MESSAGE" || action == "PARSEARCHMESSAGE") {
+        if (tokens.size() < 6 || tokens.size() > 7) {
             return std::nullopt;
         }
-    } catch (const std::exception&) {
+        const std::string target = scp_unquote(tokens[3].text);
+        int sub_value = 0;
+        if (target.empty() || !parse_message_int(tokens[5].text, defines, sub_value)) {
+            return std::nullopt;
+        }
+        const std::string& sub_type = tokens[4].text;
+        if (sub_type == "FSM_SHOW") {
+            result.action = sub_value == 0 ? MessageAction::hide
+                : MessageAction::show;
+        } else if (sub_type == "FSM_SWITCHSHOW") {
+            result.action = MessageAction::show_hide;
+        } else {
+            return std::nullopt;
+        }
+        result.code = target;
+        result.parent_search = action == "PARSEARCHMESSAGE";
+        return result;
+    }
+    return std::nullopt;
+}
+
+struct LegacyMessageKey {
+    const char* key;
+    const char* type;
+    int value;
+};
+
+constexpr LegacyMessageKey kLegacyMessageKeys[] = {
+    {"MSG_MOUSE_UP", "FSM_MOUSE_UP", 1},
+    {"MSG_RMOUSE_UP", "FSM_MOUSE_UP", 2},
+    {"MSG_DBCLK", "FSM_MOUSE_DBCLK", 1},
+};
+
+const LegacyMessageKey* legacy_message_key(std::string_view key) {
+    for (const LegacyMessageKey& entry : kLegacyMessageKeys) {
+        if (key == entry.key) {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
+std::optional<MessageDeclaration> parse_property_message(
+    std::string_view key, const std::string& value,
+    const std::unordered_map<std::string, std::string>* defines = nullptr) {
+    if (key == "MESSAGE") {
+        return parse_message(value, defines);
+    }
+    const LegacyMessageKey* legacy = legacy_message_key(key);
+    if (legacy == nullptr) {
         return std::nullopt;
     }
-    const std::string action = token();
-    if (action == "SHOWHIDE") {
-        result.action = MessageAction::show_hide;
-    } else if (action != "CODE") {
-        return std::nullopt;
+    return parse_message(std::string(legacy->type) + ' '
+        + std::to_string(legacy->value) + ' ' + value, defines);
+}
+
+UiMessage to_ui_message(const Widget& widget,
+    const MessageDeclaration& declaration) {
+    UiMessage message;
+    message.control = widget.name();
+    message.type = declaration.type;
+    message.value = declaration.value;
+    message.code = declaration.code;
+    message.source_file = widget.source_file();
+    message.source_widget = &widget;
+    message.show_hide = declaration.action == MessageAction::show_hide;
+    message.parent_search = declaration.parent_search;
+    switch (declaration.action) {
+    case MessageAction::code:
+        message.local_action = UiLocalAction::none;
+        break;
+    case MessageAction::show_hide:
+        message.local_action = UiLocalAction::toggle;
+        break;
+    case MessageAction::show:
+        message.local_action = UiLocalAction::show;
+        break;
+    case MessageAction::hide:
+        message.local_action = UiLocalAction::hide;
+        break;
     }
-    result.code = scp_unquote(trim(std::string_view(value).substr(position)));
-    return result.code.empty() ? std::nullopt : std::optional(result);
+    return message;
+}
+
+bool is_message_property(std::string_view key) {
+    return key == "MESSAGE" || legacy_message_key(key) != nullptr;
+}
+
+LogicalPoint parse_lefttop_value(const std::string& value) {
+    const std::size_t comma = value.find(',');
+    if (comma == std::string::npos
+        || value.find(',', comma + 1) != std::string::npos) {
+        throw std::invalid_argument("SCP LEFTTOP requires two components");
+    }
+    const std::string x_text = trim(std::string_view(value).substr(0, comma));
+    const std::string y_text = trim(std::string_view(value).substr(comma + 1));
+    std::size_t used_x = 0;
+    std::size_t used_y = 0;
+    const long long x = std::stoll(x_text, &used_x);
+    const long long y = std::stoll(y_text, &used_y);
+    if (used_x != x_text.size() || used_y != y_text.size()
+        || x < std::numeric_limits<std::int32_t>::min()
+        || x > std::numeric_limits<std::int32_t>::max()
+        || y < std::numeric_limits<std::int32_t>::min()
+        || y > std::numeric_limits<std::int32_t>::max()) {
+        throw std::invalid_argument("invalid SCP LEFTTOP component");
+    }
+    return {static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)};
 }
 
 } // namespace
@@ -511,6 +695,7 @@ ScpWindow::ScpWindow(ScpDocument document, ResourceProvider& resources,
         index_parent_nodes(node);
     }
     build_behaviors();
+    build_paint_order();
     if (!document_.scripts.empty()) {
         stage_start = ProfileClock::now();
         lua_host_ = std::make_unique<FsLuaHost>(*this, messages_);
@@ -526,35 +711,124 @@ ScpWindow::ScpWindow(ScpDocument document, ResourceProvider& resources,
 
 ScpWindow::~ScpWindow() = default;
 
-void ScpWindow::find_unresolved_layout(const ScpNode& node, std::size_t depth) {
+void ScpWindow::find_unresolved_layout(const ScpNode& node, std::size_t depth,
+    bool parent_visible) {
     if (depth > options_.max_depth) {
         throw FormatError("SCP window depth budget exceeded: file=" + node.source_file);
     }
-    std::unordered_map<std::string, const ScpNode*> positions;
+    const bool subtree_visible = parent_visible && !is_hidden(node);
+    std::unordered_map<std::string, std::vector<const ScpNode*>> groups;
     std::unordered_set<const ScpNode*> duplicates;
-    for (const ScpNode& child : node.children) {
-        if (lower(child.type) != "button" || child.property("NAME") == nullptr
-            || is_hidden(child)) {
-            continue;
-        }
-        try {
-            const LogicalRect rect = parse_rect(child);
-            const std::string key = std::to_string(rect.x) + ','
-                + std::to_string(rect.y) + ',' + std::to_string(rect.width) + ','
-                + std::to_string(rect.height);
-            const auto [position, inserted] = positions.emplace(key, &child);
-            if (!inserted) {
-                duplicates.insert(position->second);
-                duplicates.insert(&child);
+    if (subtree_visible) {
+        for (const ScpNode& child : node.children) {
+            if (lower(child.type) != "button" || child.property("NAME") == nullptr
+                || is_hidden(child) || child.property("RECT") == nullptr) {
+                continue;
             }
+            try {
+                const LogicalRect rect = parse_rect(child);
+                const std::string key = std::to_string(rect.x) + ','
+                    + std::to_string(rect.y) + ',' + std::to_string(rect.width)
+                    + ',' + std::to_string(rect.height);
+                groups[key].push_back(&child);
+            } catch (const std::exception&) {
+                continue;
+            }
+        }
+    }
+    // Native FSWnd does not reject same-RECT buttons at parse time: child
+    // list Z-order (SETZORDER 0x8b08c0 / append order) plus ShowWindow flag
+    // bit (+8 bit0, HIDE handler 0x8f2080) decide paint and topmost hit.
+    // Genuine duplicate shortcut icons with different skins stay flagged,
+    // while same-skin alternative tab/mode buttons are allowed.
+    auto skin_of = [](const ScpNode& n) -> std::pair<std::string, std::string> {
+        for (const char* key : {"BMPPATHAPG", "BMPPATH", "BMP"}) {
+            if (const std::string* v = n.property(key)) {
+                const std::string p = lower(scp_unquote(*v));
+                if (!p.empty()) return {key, p};
+            }
+        }
+        return {};
+    };
+    auto action_code = [&](const ScpNode& n) -> std::string {
+        for (const auto& [key, value] : n.properties) {
+            if (key != "MESSAGE") continue;
+            if (const auto m = parse_message(value, &document_.defines)) {
+                if (m->type == "FSM_BTN_MSG" && !m->code.empty()) return m->code;
+            }
+        }
+        return {};
+    };
+    auto index_of = [](const ScpNode& n) -> std::optional<std::pair<std::string, long long>> {
+        const std::string* raw = n.property("NAME");
+        if (raw == nullptr) return std::nullopt;
+        const std::string name = scp_unquote(*raw);
+        std::size_t p = name.size();
+        while (p > 0 && name[p - 1] >= '0' && name[p - 1] <= '9') --p;
+        if (p == name.size() || p == 0) return std::nullopt;
+        try {
+            const long long num = std::stoll(name.substr(p));
+            return std::make_pair(name.substr(0, p), num);
         } catch (const std::exception&) {
-            continue;
+            return std::nullopt;
+        }
+    };
+    for (const auto& [key, group] : groups) {
+        (void)key;
+        if (group.size() < 2) continue;
+        bool legal = false;
+        const auto skin0 = skin_of(*group[0]);
+        if (!skin0.first.empty() && !skin0.second.empty()) {
+            bool same_skin = true;
+            for (const ScpNode* n : group) if (skin_of(*n) != skin0) same_skin = false;
+            if (same_skin) {
+                const std::string act0 = action_code(*group[0]);
+                bool same_action = !act0.empty();
+                for (const ScpNode* n : group) if (action_code(*n) != act0) same_action = false;
+                bool indexed = false;
+                const auto idx0 = index_of(*group[0]);
+                if (idx0.has_value()) {
+                    indexed = true;
+                    std::unordered_set<long long> nums;
+                    nums.insert(idx0->second);
+                    for (std::size_t k = 1; k < group.size(); ++k) {
+                        const auto ik = index_of(*group[k]);
+                        if (!ik.has_value() || ik->first != idx0->first
+                            || !nums.insert(ik->second).second) {
+                            indexed = false;
+                            break;
+                        }
+                    }
+                }
+                if (same_action || indexed) legal = true;
+            }
+        }
+        if (!legal) {
+            for (const ScpNode* n : group) duplicates.insert(n);
         }
     }
     unresolved_layout_.insert(duplicates.begin(), duplicates.end());
     for (const ScpNode& child : node.children) {
-        find_unresolved_layout(child, depth + 1);
+        find_unresolved_layout(child, depth + 1, subtree_visible);
     }
+}
+
+bool ScpWindow::size_rectless_widget_from_image(Widget& widget) {
+    if (widget.node().property("RECT") != nullptr
+        || widget.node().property("LEFTTOP") == nullptr) {
+        return true;
+    }
+    const Image* image = widget.image();
+    if (image == nullptr || image->width == 0 || image->height == 0
+        || image->width > static_cast<std::uint32_t>(
+            std::numeric_limits<std::int32_t>::max())
+        || image->height > static_cast<std::uint32_t>(
+            std::numeric_limits<std::int32_t>::max())) {
+        return false;
+    }
+    widget.set_size(static_cast<std::int32_t>(image->width),
+        static_cast<std::int32_t>(image->height));
+    return true;
 }
 
 void ScpWindow::build_node(const ScpNode& node, LogicalPoint parent,
@@ -568,10 +842,20 @@ void ScpWindow::build_node(const ScpNode& node, LogicalPoint parent,
         throw FormatError("SCP window node budget exceeded: file=" + source);
     }
     LogicalRect bounds;
+    bool size_from_image = false;
     try {
         bounds = parse_rect(node);
+        if (node.property("RECT") == nullptr
+            && node.property("LEFTTOP") != nullptr) {
+            const LogicalPoint top_left = parse_lefttop_value(
+                *node.property("LEFTTOP"));
+            bounds.x = top_left.x;
+            bounds.y = top_left.y;
+            size_from_image = true;
+        }
     } catch (const std::exception& error) {
         layout_valid = false;
+        size_from_image = false;
         diagnostics_.push_back("Unsupported invalid RECT: file=" + source
             + " control=" + node.type + " line=" + std::to_string(node.line)
             + ": " + error.what());
@@ -592,8 +876,14 @@ void ScpWindow::build_node(const ScpNode& node, LogicalPoint parent,
         profile_->widget_setup_ms += profile_ms(widget_start);
     }
     Widget& widget = widgets_.back();
+    if (widget.type() == WidgetType::txt_list && node.kind == "FIXEDPART") {
+        // ComboBox owns FIXEDPART TXTLIST dropdowns on its existing path;
+        // standalone WINDOW TXTLIST uses generic TxtList.
+        widget.mark_unsupported();
+    }
     for (const auto& [key, value] : node.properties) {
-        if (key == "MESSAGE" && !parse_message(value).has_value()) {
+        if (is_message_property(key)
+            && !parse_property_message(key, value, &document_.defines).has_value()) {
             diagnostics_.push_back("Unsupported MESSAGE: file=" + source
                 + " control=" + widget.name() + " line="
                 + std::to_string(node.line) + " value=" + value);
@@ -610,8 +900,13 @@ void ScpWindow::build_node(const ScpNode& node, LogicalPoint parent,
     } else if (!widget.supported()) {
         diagnostics_.push_back("Unsupported control: file=" + source
             + " control=" + widget.name() + " type=" + node.type);
-    } else if (widget.visible()) {
+    } else if (widget.visible() || size_from_image) {
         load_image(widget);
+        if (size_from_image && !size_rectless_widget_from_image(widget)) {
+            widget.mark_unsupported();
+            diagnostics_.push_back("Unsupported missing RECT size: file="
+                + source + " control=" + widget.name() + " type=" + node.type);
+        }
     }
     const bool child_parent_visible = widget.visible();
     for (const ScpNode& child : node.children) {
@@ -621,6 +916,27 @@ void ScpWindow::build_node(const ScpNode& node, LogicalPoint parent,
 }
 
 void ScpWindow::load_image(Widget& widget) {
+    if (widget.type() == WidgetType::check_box
+        || widget.type() == WidgetType::two_state_button) {
+        if (const std::string* value = widget.node().property("BMPPATH")) {
+            const std::string base = scp_unquote(*value);
+            constexpr std::pair<WidgetImageState, const char*> states[] = {
+                {WidgetImageState::normal, "default.tga"},
+                {WidgetImageState::selected, "selected.tga"},
+                {WidgetImageState::disabled, "disable.tga"},
+                {WidgetImageState::selected_disabled, "disableselected.tga"},
+            };
+            for (const auto& [state, file] : states) {
+                const std::string path = base + '/' + file;
+                if (state == WidgetImageState::normal || resources_.exists(path)
+                    || resources_.exists(path.starts_with("ui/")
+                        ? path.substr(3) : path)) {
+                    load_image_path(widget, path, state);
+                }
+            }
+            return;
+        }
+    }
     if (const std::string* value = widget.node().property("BMPPATH")) {
         const std::string base = scp_unquote(*value);
         constexpr std::pair<WidgetImageState, const char*> states[] = {
@@ -644,6 +960,174 @@ void ScpWindow::load_image(Widget& widget) {
         load_image_path(widget, scp_unquote(*value), WidgetImageState::normal);
     } else if (const std::string* value = widget.node().property("BMP")) {
         load_image_path(widget, scp_unquote(*value), WidgetImageState::normal);
+    }
+}
+
+void ScpWindow::build_paint_order() {
+    paint_order_.clear();
+    paint_order_.reserve(widgets_.size());
+    std::function<void(const ScpNode*)> walk = [&](const ScpNode* node) {
+        const auto found = node_widgets_.find(node);
+        if (found != node_widgets_.end() && found->second != nullptr) {
+            paint_order_.push_back(static_cast<std::size_t>(
+                found->second - widgets_.data()));
+        }
+        std::vector<const ScpNode*> children;
+        children.reserve(node->children.size());
+        for (const ScpNode& child : node->children) {
+            children.push_back(&child);
+        }
+        // Native SetZOrder (handler 0x8f2870 -> setter 0x8b0bc0 writes +0x3c)
+        // sorts lower zorder underneath higher zorder; default is 1000
+        // (1.50.45 +0x3c, default 1000). Stable on equal zorder so default siblings
+        // keep their established relative paint order.
+        std::stable_sort(children.begin(), children.end(),
+            [](const ScpNode* a, const ScpNode* b) {
+                const int za = ctl_detail::parse_int_prop(*a, "SETZORDER", 1000);
+                const int zb = ctl_detail::parse_int_prop(*b, "SETZORDER", 1000);
+                return za < zb;
+            });
+        for (const ScpNode* child : children) {
+            walk(child);
+        }
+    };
+    for (const ScpNode& root : document_.windows) {
+        walk(&root);
+    }
+    if (paint_order_.size() != widgets_.size()) {
+        paint_order_.resize(widgets_.size());
+        for (std::size_t i = 0; i < widgets_.size(); ++i) {
+            paint_order_[i] = i;
+        }
+    }
+}
+
+void ScpWindow::translate_subtree_node(const ScpNode& node, LogicalPoint delta) {
+    if (delta.x == 0 && delta.y == 0) {
+        return;
+    }
+    if (Widget* widget = mutable_widget_for_node(&node); widget != nullptr) {
+        widget->translate(delta);
+    }
+    for (const ScpNode& child : node.children) {
+        translate_subtree_node(child, delta);
+    }
+}
+
+LocalRadioGroup* ScpWindow::add_local_radio_group(std::vector<Widget*> members,
+    int default_index, LocalRadioGroup::Style style, bool allow_uncheck,
+    bool select_on_press) {
+    auto group = std::make_unique<LocalRadioGroup>(std::move(members), default_index,
+        style, allow_uncheck, select_on_press);
+    LocalRadioGroup* result = group.get();
+    local_radio_groups_.push_back(std::move(group));
+    return result;
+}
+
+LocalRadioGroup* ScpWindow::add_local_radio_group_by_code(
+    std::string_view parent_name, std::string_view code, int default_index,
+    LocalRadioGroup::Style style) {
+    const ScpNode* parent_node = nullptr;
+    if (parent_name.empty()) {
+        if (!document_.windows.empty()) {
+            parent_node = &document_.windows.front();
+        }
+    } else {
+        std::function<const ScpNode*(const ScpNode*)> find_named =
+            [&](const ScpNode* node) -> const ScpNode* {
+                if (const std::string* name = node->property("NAME");
+                    name != nullptr && scp_unquote(*name) == parent_name) {
+                    return node;
+                }
+                for (const ScpNode& child : node->children) {
+                    if (const ScpNode* hit = find_named(&child); hit != nullptr) {
+                        return hit;
+                    }
+                }
+                return nullptr;
+            };
+        for (const ScpNode& root : document_.windows) {
+            if ((parent_node = find_named(&root)) != nullptr) {
+                break;
+            }
+        }
+    }
+    if (parent_node == nullptr) {
+        return nullptr;
+    }
+    std::vector<Widget*> members;
+    for (const ScpNode& child : parent_node->children) {
+        Widget* widget = mutable_widget_for_node(&child);
+        if (widget == nullptr || widget->type() != WidgetType::button
+            || widget->node().kind != "WINDOW") {
+            continue;
+        }
+        for (const UiMessage& m : collect_messages(*widget, "FSM_BTN_MSG")) {
+            if (m.code == code) {
+                members.push_back(widget);
+                break;
+            }
+        }
+    }
+    if (members.size() < 2) {
+        return nullptr;
+    }
+    return add_local_radio_group(std::move(members), default_index, style);
+}
+
+bool ScpWindow::set_widget_skin(Widget* target, std::string_view path) {
+    if (target == nullptr || path.empty() || widgets_.empty()) {
+        return false;
+    }
+    if (target < widgets_.data() || target >= widgets_.data() + widgets_.size()) {
+        return false;
+    }
+    std::string normalized(path);
+    std::replace(normalized.begin(), normalized.end(), '\\', '/');
+    try {
+        load_image_path(*target, normalized, WidgetImageState::normal);
+    } catch (const std::exception&) {
+        return false;
+    }
+    return target->image(WidgetImageState::normal) != nullptr;
+}
+
+void ScpWindow::set_widget_draw_hook(Widget* widget, WidgetDrawHook hook) {
+    if (widget == nullptr || widgets_.empty()
+        || widget < widgets_.data()
+        || widget >= widgets_.data() + widgets_.size()) {
+        return;
+    }
+    if (hook) {
+        widget_draw_hooks_[widget] = std::move(hook);
+    } else {
+        widget_draw_hooks_.erase(widget);
+    }
+}
+
+void ScpWindow::set_widget_mouse_passthrough(Widget* widget, bool passthrough) {
+    if (widget == nullptr || widgets_.empty()
+        || widget < widgets_.data()
+        || widget >= widgets_.data() + widgets_.size()) {
+        return;
+    }
+    if (passthrough) {
+        mouse_passthrough_widgets_.insert(widget);
+    } else {
+        mouse_passthrough_widgets_.erase(widget);
+    }
+}
+
+void ScpWindow::set_widget_drag_bubble(Widget* widget, bool bubble) {
+    if (widget == nullptr || widgets_.empty()
+        || widget < widgets_.data()
+        || widget >= widgets_.data() + widgets_.size()) {
+        return;
+    }
+    if (!bubble) {
+        drag_no_bubble_widgets_.insert(widget);
+    } else {
+        drag_no_bubble_widgets_.erase(widget);
     }
 }
 
@@ -829,7 +1313,36 @@ bool ScpWindow::set_widget_bounds(std::string_view name, LogicalRect bounds) {
 }
 
 bool ScpWindow::set_widget_subtree_visible(std::string_view name, bool visible) {
-    Widget* root = find_widget(name);
+    return set_subtree_visible_node(find_widget(name), visible);
+}
+
+bool ScpWindow::bring_widget_to_front(const Widget* widget) {
+    if (widget == nullptr || widget < widgets_.data()
+        || widget >= widgets_.data() + widgets_.size()) {
+        return false;
+    }
+    const std::size_t target = static_cast<std::size_t>(widget - widgets_.data());
+    const auto it = std::find(paint_order_.begin(), paint_order_.end(), target);
+    if (it == paint_order_.end()) {
+        return false;
+    }
+    paint_order_.erase(it);
+    paint_order_.push_back(target);
+    return true;
+}
+
+bool ScpWindow::set_root_visible(bool visible) {
+    if (widgets_.empty()) {
+        return false;
+    }
+    return set_subtree_visible_node(&widgets_.front(), visible);
+}
+
+bool ScpWindow::root_visible() const noexcept {
+    return !widgets_.empty() && widgets_.front().visible();
+}
+
+bool ScpWindow::set_subtree_visible_node(Widget* root, bool visible) {
     if (root == nullptr) {
         return false;
     }
@@ -850,6 +1363,7 @@ bool ScpWindow::set_widget_subtree_visible(std::string_view name, bool visible) 
             if (widget->visible() && widget->image() == nullptr) {
                 load_image(*widget);
             }
+            size_rectless_widget_from_image(*widget);
             for (const ScpNode& child : node.children) {
                 walk(child, false, widget->visible());
             }
@@ -867,9 +1381,39 @@ bool ScpWindow::set_widget_client_rect(std::string_view name, LogicalRect rect) 
     return true;
 }
 
-void ScpWindow::dispatch_messages(
-    const Widget& widget, std::string_view type, int value) {
-    std::vector<UiMessage> outgoing = collect_messages(widget, type);
+Widget* ScpWindow::local_target_widget(const Widget& source,
+    std::string_view name, bool parent_search) {
+    if (parent_search) {
+        auto it = parent_nodes_.find(&source.node());
+        while (it != parent_nodes_.end()) {
+            Widget* candidate = mutable_widget_for_node(it->second);
+            if (candidate != nullptr && candidate->name() == name) {
+                return candidate;
+            }
+            it = parent_nodes_.find(it->second);
+        }
+    }
+    return find_widget(name);
+}
+
+void ScpWindow::execute_local_message(const Widget& source,
+    const UiMessage& message) {
+    Widget* target = local_target_widget(source, message.code,
+        message.parent_search);
+    if (target == nullptr) {
+        return;
+    }
+    if (message.local_action == UiLocalAction::toggle) {
+        set_subtree_visible_node(target, !target->visible());
+    } else if (message.local_action == UiLocalAction::show) {
+        set_subtree_visible_node(target, true);
+    } else if (message.local_action == UiLocalAction::hide) {
+        set_subtree_visible_node(target, false);
+    }
+}
+
+void ScpWindow::deliver_messages(const Widget& source,
+    const std::vector<UiMessage>& outgoing, int trigger_value) {
     if (outgoing.empty()) {
         return;
     }
@@ -877,25 +1421,294 @@ void ScpWindow::dispatch_messages(
     // into a local so the remaining messages still dispatch safely.
     MessageBus& bus = messages_;
     for (const UiMessage& message : outgoing) {
-        if (value >= 0 && message.value != value) {
+        // Declaration value -1 (or other negative filter) is a wildcard;
+        // non-negative declaration values must match the trigger value
+        // (1 left button, 2 right button).
+        if (trigger_value >= 0 && message.value >= 0
+            && message.value != trigger_value) {
             continue;
         }
-        if (message.show_hide) {
-            if (const Widget* target = find_widget(message.code); target != nullptr) {
-                set_widget_subtree_visible(message.code, !target->visible());
-            }
+        if (message.local_action != UiLocalAction::none) {
+            execute_local_message(source, message);
         } else {
             bus.dispatch(message);
         }
     }
 }
 
+bool ScpWindow::deliver_item_messages(const Widget& source,
+    const std::vector<UiMessage>& outgoing, int item_index) {
+    if (outgoing.empty()) {
+        // Native FSImgList message gate 0x8d4ec0 defaults to true (+0x354=1)
+        // when FSM_IMAGELIST is not declared.
+        return true;
+    }
+    MessageBus& bus = messages_;
+    bool all_ok = true;
+    for (const UiMessage& message : outgoing) {
+        if (message.value >= 0 && message.value != item_index) {
+            continue;
+        }
+        if (message.local_action != UiLocalAction::none) {
+            execute_local_message(source, message);
+            continue;
+        }
+        UiMessage copy = message;
+        copy.item_index = item_index;
+        if (!bus.dispatch(copy)) {
+            all_ok = false;
+        }
+    }
+    return all_ok;
+}
+
+void ScpWindow::handle_imglist_press(Widget& widget, LogicalPoint point) {
+    auto* list = dynamic_cast<ImageList*>(behavior_for_node(&widget.node()));
+    if (list == nullptr || !widget.enabled()) {
+        return;
+    }
+    const int hit_index = list->item_index_at(point);
+    // Native 0x8d8a10 gate: hit item, empty list, or ALWAYSSEL=0 allows press.
+    if (hit_index >= 0 || list->item_count() == 0 || !list->always_select()) {
+        if (deliver_item_messages(widget,
+                collect_messages(widget, "FSM_IMAGELIST"), hit_index)) {
+            const int before = list->selected_index();
+            list->select(hit_index);
+            if (list->selected_index() != before) {
+                // Native SetSel (0x8d5520) emits FSM_LIST_SELECTED (0x10) with
+                // the new index (or -1 when deselecting on blank space).
+                deliver_item_messages(widget,
+                    collect_messages(widget, "FSM_LIST_SELECTED"),
+                    list->selected_index());
+            }
+        }
+    }
+}
+
+bool ScpWindow::deliver_native_message(const Widget& source,
+    const std::vector<UiMessage>& outgoing, int native_value, int item_index) {
+    if (outgoing.empty()) {
+        return true;
+    }
+    MessageBus& bus = messages_;
+    bool all_ok = true;
+    for (const UiMessage& message : outgoing) {
+        if (message.value >= 0 && message.value != native_value) {
+            continue;
+        }
+        if (message.local_action != UiLocalAction::none) {
+            execute_local_message(source, message);
+            continue;
+        }
+        UiMessage copy = message;
+        copy.item_index = item_index;
+        copy.event_value = native_value;
+        if (!bus.dispatch(copy)) {
+            all_ok = false;
+        }
+    }
+    return all_ok;
+}
+
+void ScpWindow::flush_behavior_notices(WidgetBehavior* behavior) {
+    if (behavior == nullptr) {
+        return;
+    }
+    if (auto* bar = dynamic_cast<ScrollControl*>(behavior)) {
+        sync_bar_to_lists(*bar);
+    } else if (behavior->supports_linked_scroll()) {
+        sync_linked_scrollbars();
+    }
+    const std::vector<ControlNotice> notices = behavior->take_notices();
+    if (notices.empty()) {
+        return;
+    }
+    const Widget* owner = behavior->owner_widget();
+    if (owner == nullptr) {
+        return;
+    }
+    struct PendingDelivery {
+        const Widget* source;
+        std::vector<UiMessage> messages;
+        int native_value;
+        int item_index;
+    };
+    std::vector<PendingDelivery> batches;
+    batches.reserve(notices.size());
+    for (const ControlNotice& notice : notices) {
+        batches.push_back({owner, collect_messages(*owner, notice.type),
+            notice.native_value, notice.item_index});
+    }
+    for (const PendingDelivery& batch : batches) {
+        if (batch.source != nullptr) {
+            deliver_native_message(*batch.source, batch.messages,
+                batch.native_value, batch.item_index);
+        }
+    }
+}
+
+RadioGroup* ScpWindow::radio_group_for_child(const Widget* widget) {
+    if (widget == nullptr) {
+        return nullptr;
+    }
+    const auto parent = parent_nodes_.find(&widget->node());
+    const ScpNode* node = parent == parent_nodes_.end() ? nullptr : parent->second;
+    while (node != nullptr) {
+        if (WidgetBehavior* b = behavior_for_node(node)) {
+            if (auto* group = dynamic_cast<RadioGroup*>(b)) return group;
+        }
+        const auto it = parent_nodes_.find(node);
+        node = it == parent_nodes_.end() ? nullptr : it->second;
+    }
+    return nullptr;
+}
+
+void ScpWindow::handle_checkbox_click(CheckBox& box) {
+    Widget* target = mutable_widget_for_node(&box.widget().node());
+    if (target == nullptr || !target->enabled()) {
+        return;
+    }
+    // Native FSCheckBox (0x8e15a0): when FSM_CHECKBOX_CHECK (0x20) is
+    // registered on the control, emit the desired next check state and let
+    // the owner set it; otherwise flip local bit 0 and emit FSM_CHECKBOX.
+    std::vector<UiMessage> check_out = collect_messages(
+        *target, "FSM_CHECKBOX_CHECK");
+    if (!check_out.empty()) {
+        const int desired = target->checked() ? 0 : 1;
+        deliver_messages(*target, check_out, desired);
+        return;
+    }
+    target->set_checked(!target->checked());
+    const std::vector<UiMessage> notify = collect_messages(*target, "FSM_CHECKBOX");
+    if (!notify.empty()) {
+        deliver_messages(*target, notify, 0);
+    }
+}
+
+void ScpWindow::dispatch_messages(
+    const Widget& widget, std::string_view type, int value) {
+    deliver_messages(widget, collect_messages(widget, type), value);
+}
+
 void ScpWindow::build_behaviors() {
     for (const Widget& widget : widgets_) {
         node_widgets_.emplace(&widget.node(), &widget);
     }
-    for (const Widget& widget : widgets_) {
+    for (Widget& widget : widgets_) {
         switch (widget.type()) {
+        case WidgetType::check_box:
+            behaviors_.emplace(&widget.node(), std::make_unique<CheckBox>(widget));
+            break;
+        case WidgetType::rate_bar:
+            behaviors_.emplace(&widget.node(), std::make_unique<RateBar>(widget));
+            break;
+        case WidgetType::spin: {
+            Widget* dec = nullptr;
+            Widget* inc = nullptr;
+            Widget* edit_part = nullptr;
+            bool seen_dec = false;
+            for (const ScpNode& child : widget.node().children) {
+                const std::string ct = lower(child.type);
+                if (ct == "button") {
+                    Widget* cw = mutable_widget_for_node(&child);
+                    if (!seen_dec) { dec = cw; seen_dec = true; }
+                    else if (inc == nullptr) inc = cw;
+                } else if (ct == "edit" && edit_part == nullptr) {
+                    edit_part = mutable_widget_for_node(&child);
+                }
+            }
+            behaviors_.emplace(&widget.node(),
+                std::make_unique<Spin>(widget, dec, inc, edit_part));
+            break;
+        }
+        case WidgetType::scroll: {
+            // SCROLL children owned by LISTVIEWEX or COMBOBOX stay owned by those
+            // existing behaviors (keeps chat thumb routing and dropdown intact).
+            bool owned_by_existing = false;
+            auto pit = parent_nodes_.find(&widget.node());
+            const ScpNode* anc = pit == parent_nodes_.end() ? nullptr : pit->second;
+            while (anc != nullptr) {
+                const std::string at = lower(anc->type);
+                if (at == "listviewex" || at == "combobox") { owned_by_existing = true; break; }
+                if (behavior_for_node(anc) != nullptr) break;
+                const auto next = parent_nodes_.find(anc);
+                anc = next == parent_nodes_.end() ? nullptr : next->second;
+            }
+            if (owned_by_existing) break;
+            Widget* dec = nullptr;
+            Widget* inc = nullptr;
+            Widget* thumb = nullptr;
+            bool seen_dec = false;
+            for (const ScpNode& child : widget.node().children) {
+                const std::string ct = lower(child.type);
+                if (ct == "button") {
+                    Widget* cw = mutable_widget_for_node(&child);
+                    if (!seen_dec) { dec = cw; seen_dec = true; }
+                    else if (inc == nullptr) inc = cw;
+                } else if (ct == "twostbtn" && thumb == nullptr) {
+                    thumb = mutable_widget_for_node(&child);
+                }
+            }
+            behaviors_.emplace(&widget.node(),
+                std::make_unique<ScrollControl>(widget, dec, inc, thumb));
+            break;
+        }
+        case WidgetType::list_view:
+            behaviors_.emplace(&widget.node(), std::make_unique<ListView>(widget));
+            break;
+        case WidgetType::txt_list:
+            behaviors_.emplace(&widget.node(), std::make_unique<TxtList>(widget));
+            break;
+        case WidgetType::rich_text:
+            behaviors_.emplace(&widget.node(), std::make_unique<RichText>(widget));
+            break;
+        case WidgetType::tree_view:
+            behaviors_.emplace(&widget.node(), std::make_unique<TreeView>(widget));
+            break;
+        case WidgetType::radio_group: {
+            std::vector<Widget*> kids;
+            for (const ScpNode& child : widget.node().children) {
+                if (lower(child.type) == "checkbox") {
+                    if (Widget* cw = mutable_widget_for_node(&child)) kids.push_back(cw);
+                }
+            }
+            behaviors_.emplace(&widget.node(),
+                std::make_unique<RadioGroup>(widget, std::move(kids)));
+            break;
+        }
+        case WidgetType::image_list: {
+            ResourceProvider* resources = &resources_;
+            ImageDecoder decoder = decoder_;
+            ImageList::Loader loader = [resources, decoder](const std::string& path)
+                -> std::optional<Image> {
+                try {
+                    std::vector<std::byte> data;
+                    try {
+                        data = resources->bytes(path);
+                    } catch (const std::exception&) {
+                        if (path.starts_with("ui/") || path.starts_with("ui\\")) {
+                            data = resources->bytes(path.substr(3));
+                        } else {
+                            throw;
+                        }
+                    }
+                    if (data.size() >= 2 && data[0] == std::byte{'N'}
+                        && data[1] == std::byte{'Z'}) {
+                        data = NzDecoder::decode(data);
+                    }
+                    Image image = decoder(path, data);
+                    if (image.width == 0 || image.height == 0) {
+                        return std::nullopt;
+                    }
+                    return image;
+                } catch (const std::exception&) {
+                    return std::nullopt;
+                }
+            };
+            behaviors_.emplace(&widget.node(),
+                std::make_unique<ImageList>(widget, std::move(loader)));
+            break;
+        }
         case WidgetType::list_view_ex: {
             auto view = std::make_unique<ListViewEx>(widget);
             for (const ScpNode& child : widget.node().children) {
@@ -944,6 +1757,66 @@ void ScpWindow::build_behaviors() {
             break;
         }
     }
+    init_scroll_links();
+    sync_linked_scrollbars();
+}
+
+void ScpWindow::init_scroll_links() {
+    scroll_links_.clear();
+    for (Widget& widget : widgets_) {
+        WidgetBehavior* b = behavior_for_node(&widget.node());
+        auto* bar = dynamic_cast<ScrollControl*>(b);
+        if (bar == nullptr) continue;
+        const auto pit = parent_nodes_.find(&widget.node());
+        const ScpNode* anc = pit == parent_nodes_.end() ? nullptr : pit->second;
+        while (anc != nullptr) {
+            if (WidgetBehavior* ab = behavior_for_node(anc)) {
+                if (ab->supports_linked_scroll()) {
+                    scroll_links_.emplace_back(bar, ab);
+                }
+                break;
+            }
+            const auto next = parent_nodes_.find(anc);
+            anc = next == parent_nodes_.end() ? nullptr : next->second;
+        }
+    }
+}
+
+void ScpWindow::sync_linked_scrollbars() {
+    for (const auto& [bar, list] : scroll_links_) {
+        if (bar == nullptr || list == nullptr) continue;
+        const int max_off = std::max(0, list->linked_max_scroll_offset());
+        bar->set_range(0, max_off);
+        bar->set_value_clamped(list->linked_scroll_offset());
+        Widget* bar_w = mutable_widget_for_node(&bar->widget().node());
+        if (bar_w != nullptr) {
+            if (auto* lv = dynamic_cast<ListView*>(list)) {
+                // Native ListView SHOWVERSC relayout 0x8d2470:
+                // 0 = always hide scrollbar, 1 = always show, 2 = show iff overflow.
+                const int policy = lv->show_versc();
+                const bool show = policy == 0 ? false : (policy == 1 ? true : max_off > 0);
+                if (bar_w->visible() != show) set_subtree_visible_node(bar_w, show);
+            }
+        }
+        bar->place_parts();
+    }
+}
+
+void ScpWindow::sync_bar_to_lists(ScrollControl& bar) {
+    bool linked = false;
+    for (const auto& [b, list] : scroll_links_) {
+        if (b != &bar || list == nullptr) continue;
+        linked = true;
+        list->set_linked_scroll_offset(bar.value());
+    }
+    if (linked) {
+        for (const auto& [b, list] : scroll_links_) {
+            if (b != &bar || list == nullptr) continue;
+            bar.set_range(0, std::max(0, list->linked_max_scroll_offset()));
+            bar.set_value_clamped(list->linked_scroll_offset());
+        }
+        bar.place_parts();
+    }
 }
 
 std::vector<LogicalRect> ScpWindow::input_regions() const {
@@ -960,29 +1833,82 @@ std::vector<LogicalRect> ScpWindow::input_regions() const {
 }
 
 std::optional<std::size_t> ScpWindow::hit_test(LogicalPoint point) const {
+    // Native TRANSMSG=1 (flag 0x2000 via handler 0x8f2370 -> 0x8b5d60 in
+    // 1.50.45): WIN containers (and decorative static backgrounds) pass
+    // LButtonDown through when no child consumes (LButtonDown 0x8b7280).
+    // TOPMOST (0x8b5d20 flag 0x1000) and SETZORDER (0x8b0bc0 field +0x3c,
+    // default 1000 set at 0x8b083c) on non-container controls
+    // elevate them above default controls. Equal priorities keep this
+    // client's established reverse declaration order (later sibling on top).
+    std::optional<std::size_t> best;
+    bool best_topmost = false;
+    int best_zorder = 1000;
+    bool best_window_container = true;
     for (std::size_t index = widgets_.size(); index > 0; --index) {
         const Widget& widget = widgets_[index - 1];
-        if (widget.intercepts_input() && widget.hit_bounds().contains(point)) {
-            return index - 1;
+        const bool is_win = widget.type() == WidgetType::window;
+        // Native FSWindow slot 7 (0x8b3fa0 -> 0x8b7e10 rect hit) hits inside a
+        // CANDRAG window's RECT even without BMP; a click on such background
+        // starts/lands on the popup rather than falling through to toolbar.
+        const bool candrag_win = is_win && widget.visible() && widget.supported()
+            && ctl_detail::parse_bool_prop(widget.node(), "CANDRAG", false);
+        if (mouse_passthrough_widgets_.find(&widget)
+                != mouse_passthrough_widgets_.end()) {
+            continue;
+        }
+        if ((!widget.intercepts_input() && !candrag_win)
+            || !widget.hit_bounds().contains(point)) {
+            continue;
+        }
+        const bool is_container = is_win || widget.type() == WidgetType::static_text;
+        if (ctl_detail::parse_bool_prop(widget.node(), "NONEWIN", false)) {
+            // NONEWIN (handler 0x8f27f0 -> slot 17 0x402c70 sets +0x38) skips
+            // point-hit (slot 7 0x8b3fa0 checks +0x38) and HandleMessage (0x8b6ad0).
+            continue;
+        }
+        if (is_container
+            && ctl_detail::parse_bool_prop(widget.node(), "TRANSMSG", false)) {
+            continue;
+        }
+        const bool topmost = !is_container
+            && ctl_detail::parse_bool_prop(widget.node(), "TOPMOST", false);
+        const int zorder = is_container ? 1000
+            : ctl_detail::parse_int_prop(widget.node(), "SETZORDER", 1000);
+        const bool win_container = is_win;
+        bool higher = false;
+        if (!best.has_value()) {
+            higher = true;
+        } else if (topmost != best_topmost) {
+            higher = topmost;
+        } else if (zorder != best_zorder) {
+            higher = zorder > best_zorder;
+        } else if (win_container != best_window_container) {
+            // Interactive controls above plain WIN background containers at
+            // equal Z priority (close/action buttons over group background).
+            higher = !win_container;
+        }
+        if (higher) {
+            best = index - 1;
+            best_topmost = topmost;
+            best_zorder = zorder;
+            best_window_container = win_container;
         }
     }
-    return std::nullopt;
+    return best;
 }
 
 std::vector<UiMessage> ScpWindow::collect_messages(
     const Widget& widget, std::string_view type) const {
     std::vector<UiMessage> result;
     for (const auto& [key, value] : widget.node().properties) {
-        if (key != "MESSAGE") {
+        if (!is_message_property(key)) {
             continue;
         }
-        const auto declaration = parse_message(value);
+        const auto declaration = parse_property_message(key, value, &document_.defines);
         if (!declaration.has_value() || declaration->type != type) {
             continue;
         }
-        result.push_back(UiMessage{widget.name(), declaration->type,
-            declaration->value, declaration->code, widget.source_file(),
-                declaration->action == MessageAction::show_hide});
+        result.push_back(to_ui_message(widget, *declaration));
     }
     return result;
 }
@@ -991,16 +1917,14 @@ std::vector<UiMessage> ScpWindow::message_declarations() const {
     std::vector<UiMessage> result;
     for (const Widget& widget : widgets_) {
         for (const auto& [key, value] : widget.node().properties) {
-            if (key != "MESSAGE") {
+            if (!is_message_property(key)) {
                 continue;
             }
-            const auto declaration = parse_message(value);
+            const auto declaration = parse_property_message(key, value, &document_.defines);
             if (!declaration.has_value()) {
                 continue;
             }
-            result.push_back(UiMessage{widget.name(), declaration->type,
-                declaration->value, declaration->code, widget.source_file(),
-                declaration->action == MessageAction::show_hide});
+            result.push_back(to_ui_message(widget, *declaration));
         }
     }
     return result;
@@ -1013,6 +1937,13 @@ std::optional<std::string> ScpWindow::hovered_tooltip() const {
     const Widget& widget = widgets_[*hovered_];
     if (!widget.visible() || !widget.enabled() || !widget.tooltip_enabled()) {
         return std::nullopt;
+    }
+    const auto behavior_it = behaviors_.find(&widget.node());
+    if (behavior_it != behaviors_.end() && behavior_it->second != nullptr) {
+        if (const auto item_tip = behavior_it->second->item_tooltip();
+            item_tip.has_value()) {
+            return item_tip;
+        }
     }
     const ScpNode* node = &widget.node();
     while (node != nullptr) {
@@ -1037,6 +1968,9 @@ bool ScpWindow::handle_event(const WindowEvent& event) {
     using Type = WindowEvent::Type;
     if (event.type == Type::input_cancelled) {
         pressed_.reset();
+        window_dragging_ = false;
+        window_drag_root_ = nullptr;
+        radio_press_group_ = nullptr;
         if (active_behavior_ != nullptr) {
             active_behavior_->on_cancelled();
             active_behavior_ = nullptr;
@@ -1145,22 +2079,113 @@ bool ScpWindow::handle_event(const WindowEvent& event) {
         if (behavior != nullptr && behavior->on_left_down(point)) {
             active_behavior_ = behavior;
         }
+        if (behavior != nullptr) {
+            flush_behavior_notices(behavior);
+        }
+        radio_press_group_ = nullptr;
+        // Native CANDRAG (flag 0x10 via parser key 0x6f handler 0x8f2330 ->
+        // 0x8b6070): when no child consumed LButtonDown (0x8b7280 checks
+        // [esp+0x20] child-consumed flag and CANDRAG flag 0x10 at 0x8b754a), the
+        // CANDRAG window itself latches drag flag 0x20 and anchor (+0x140/+0x144).
+        // Unconsumed press bubbles through inner WIN/static backgrounds to the
+        // nearest CANDRAG window ancestor (buttons/edits/combos do not bubble).
+        if (active_behavior_ == nullptr && hit.has_value()
+            && widgets_[*hit].enabled()
+            && drag_no_bubble_widgets_.find(&widgets_[*hit])
+                == drag_no_bubble_widgets_.end()
+            && (widgets_[*hit].type() == WidgetType::window
+                || widgets_[*hit].type() == WidgetType::static_text)) {
+            const ScpNode* node = &widgets_[*hit].node();
+            while (node != nullptr) {
+                Widget* candidate = mutable_widget_for_node(node);
+                if (candidate != nullptr && candidate->enabled()
+                    && candidate->visible()
+                    && candidate->type() == WidgetType::window
+                    && ctl_detail::parse_bool_prop(candidate->node(), "CANDRAG", false)) {
+                    window_dragging_ = true;
+                    window_drag_root_ = candidate;
+                    window_drag_last_ = point;
+                    pressed_.reset();
+                    hovered_.reset();
+                    return true;
+                }
+                const auto parent = parent_nodes_.find(node);
+                node = parent == parent_nodes_.end() ? nullptr : parent->second;
+            }
+        }
+        if (hit.has_value() && widgets_[*hit].enabled()) {
+            Widget* hit_widget = &widgets_[*hit];
+            for (const auto& group : local_radio_groups_) {
+                const int member_index = group->index_of(hit_widget);
+                if (member_index >= 0) {
+                    if (group->select_on_press()) {
+                        group->select(member_index, true);
+                    } else {
+                        radio_press_group_ = group.get();
+                    }
+                    break;
+                }
+            }
+        }
+        if (hit.has_value() && widgets_[*hit].enabled()) {
+            if (widgets_[*hit].type() == WidgetType::image_list) {
+                handle_imglist_press(widgets_[*hit], point);
+            }
+            dispatch_messages(widgets_[*hit], "FSM_MOUSE_DOWN", 1);
+            return true;
+        }
         return hit.has_value();
     }
     if (event.type == Type::left_button_up) {
+        // Native LButtonUp (0x8b7590) on drag flag 0x20 clears flag and consumes
+        // release without dispatching the button release message.
+        if (window_dragging_) {
+            window_dragging_ = false;
+            window_drag_root_ = nullptr;
+            pressed_.reset();
+            active_behavior_ = nullptr;
+            return true;
+        }
         const bool consumed = hit.has_value() || pressed_.has_value()
             || active_behavior_ != nullptr;
-        if (active_behavior_ != nullptr) {
-            WidgetBehavior* active = active_behavior_;
-            active_behavior_ = nullptr;
+        WidgetBehavior* active = active_behavior_;
+        active_behavior_ = nullptr;
+        CheckBox* checkbox = dynamic_cast<CheckBox*>(active);
+        RadioGroup* active_group = dynamic_cast<RadioGroup*>(active);
+        bool checkbox_clicked = false;
+        if (checkbox != nullptr) {
+            checkbox_clicked = checkbox->release(point);
+        } else if (active != nullptr) {
             active->on_left_up(point);
+            flush_behavior_notices(active);
         }
         // Snapshot and clear the press state before dispatching: a handler
         // may destroy this window while a message is being delivered.
         const std::optional<std::size_t> pressed = pressed_;
         pressed_.reset();
+        if (active_group != nullptr) {
+            return true;
+        }
+        if (checkbox != nullptr) {
+            if (RadioGroup* group = radio_group_for_child(&checkbox->widget())) {
+                if (checkbox_clicked) group->click_at(point);
+                flush_behavior_notices(group);
+                return true;
+            }
+        }
+        if (checkbox != nullptr && checkbox_clicked) {
+            handle_checkbox_click(*checkbox);
+            return true;
+        }
         if (hit.has_value() && pressed == hit && widgets_[*hit].enabled()) {
             const Widget& widget = widgets_[*hit];
+            if (radio_press_group_ != nullptr) {
+                const int member_index = radio_press_group_->index_of(&widget);
+                if (member_index >= 0) {
+                    radio_press_group_->select(member_index, true);
+                }
+            }
+            radio_press_group_ = nullptr;
             std::vector<UiMessage> outgoing;
             if (widget.type() == WidgetType::button) {
                 std::vector<UiMessage> clicks =
@@ -1169,24 +2194,22 @@ bool ScpWindow::handle_event(const WindowEvent& event) {
             }
             std::vector<UiMessage> mouse = collect_messages(widget, "FSM_MOUSE_UP");
             outgoing.insert(outgoing.end(), mouse.begin(), mouse.end());
-            if (!outgoing.empty()) {
-                MessageBus& bus = messages_;
-                for (const UiMessage& message : outgoing) {
-                    if (message.value != 1 && message.value >= 0) {
-                        continue;
-                    }
-                    if (message.show_hide) {
-                        if (const Widget* target = find_widget(message.code);
-                            target != nullptr) {
-                            set_widget_subtree_visible(message.code, !target->visible());
-                        }
-                    } else {
-                        bus.dispatch(message);
-                    }
-                }
-            }
+            deliver_messages(widget, outgoing, 1);
         }
         return consumed;
+    }
+    if (event.type == Type::left_button_double_click) {
+        if (hit.has_value() && widgets_[*hit].enabled()) {
+            if (WidgetBehavior* b = behavior_for_node(&widgets_[*hit].node())) {
+                if (auto* tv = dynamic_cast<TreeView*>(b)) {
+                    tv->notify_double_click(point);
+                    flush_behavior_notices(b);
+                }
+            }
+            dispatch_messages(widgets_[*hit], "FSM_MOUSE_DBCLK", 1);
+            return true;
+        }
+        return false;
     }
     if (event.type == Type::right_button_down) {
         if (hit.has_value() && widgets_[*hit].enabled()) {
@@ -1201,39 +2224,112 @@ bool ScpWindow::handle_event(const WindowEvent& event) {
         return hit.has_value();
     }
     if (event.type == Type::mouse_wheel) {
-        if (behavior != nullptr && behavior->on_wheel(event.wheel_delta)) {
-            return true;
+        bool consumed = false;
+        if (behavior != nullptr) {
+            consumed = behavior->on_wheel(event.wheel_delta);
+            flush_behavior_notices(behavior);
         }
-        return hit.has_value();
+        if (hit.has_value() && widgets_[*hit].enabled()) {
+            deliver_native_message(widgets_[*hit],
+                collect_messages(widgets_[*hit], "FSM_MOUSEWHEEL"),
+                event.wheel_delta, event.wheel_delta);
+        }
+        return consumed || hit.has_value();
     }
     if (event.type == Type::mouse_move) {
-        hovered_ = hit.has_value() && widgets_[*hit].enabled()
-                && (widgets_[*hit].type() == WidgetType::button
-                    || widgets_[*hit].node().property("TIPS") != nullptr)
-            ? hit : std::nullopt;
-        if (active_behavior_ != nullptr && active_behavior_->on_mouse_move(point)) {
+        if (window_dragging_ && window_drag_root_ != nullptr) {
+            // Native move slot 35 (0x8b6f70, flag 0x20 branch 0x8b6fa7) moves by
+            // mouse delta via slot 0 MoveBy (0x8b20a0 -> 0x8b4230 -> 0x8b0660
+            // recursing slot 0 into all children), then updates anchor.
+            const int dx = point.x - window_drag_last_.x;
+            const int dy = point.y - window_drag_last_.y;
+            if (dx != 0 || dy != 0) {
+                translate_subtree_node(window_drag_root_->node(), {dx, dy});
+                window_drag_last_ = point;
+            }
+            hovered_.reset();
             return true;
         }
-        return hit.has_value();
+        hovered_ = hit.has_value() && widgets_[*hit].enabled()
+                && (widgets_[*hit].type() == WidgetType::button
+                    || widgets_[*hit].type() == WidgetType::image_list
+                    || (behavior != nullptr && behavior->wants_hover_events())
+                    || widgets_[*hit].node().property("TIPS") != nullptr)
+            ? hit : std::nullopt;
+        std::vector<std::pair<Widget*, int>> pending_tips;
+        std::vector<WidgetBehavior*> hover_behaviors;
+        for (auto& [node, entry] : behaviors_) {
+            if (entry.get() == active_behavior_) continue;
+            auto* list = dynamic_cast<ImageList*>(entry.get());
+            if (list != nullptr) {
+                const int prev = list->hovered_item_index();
+                list->on_mouse_move(point);
+                const int now = list->hovered_item_index();
+                if (now >= 0 && now != prev) {
+                    if (Widget* w = mutable_widget_for_node(&list->widget().node())) {
+                        pending_tips.emplace_back(w, now);
+                    }
+                }
+            } else if (entry->wants_hover_events()) {
+                entry->on_mouse_move(point);
+                hover_behaviors.push_back(entry.get());
+            }
+        }
+        bool consumed = active_behavior_ != nullptr
+            && active_behavior_->on_mouse_move(point);
+        if (active_behavior_ != nullptr) {
+            flush_behavior_notices(active_behavior_);
+        }
+        for (WidgetBehavior* hb : hover_behaviors) {
+            flush_behavior_notices(hb);
+        }
+        for (const auto& [target, index] : pending_tips) {
+            if (target != nullptr && deliver_item_messages(*target,
+                    collect_messages(*target, "FSM_IMGLISTITEMTIP"), index)) {
+                consumed = true;
+            }
+        }
+        return consumed || hit.has_value();
     }
     return false;
 }
 
 bool ScpWindow::render(SoftwareRenderer& renderer) {
     bool changed = false;
-    for (const Widget& widget : widgets_) {
+    for (const std::size_t widget_index : paint_order_) {
+        const Widget& widget = widgets_[widget_index];
         if (!widget.visible() || !widget.supported()) {
             continue;
         }
-        const std::size_t index = static_cast<std::size_t>(&widget - widgets_.data());
-        const WidgetImageState state = !widget.enabled()
+        const std::size_t index = widget_index;
+        WidgetImageState state = !widget.enabled()
             ? WidgetImageState::disabled
             : pressed_ == index ? WidgetImageState::pressed
             : hovered_ == index ? WidgetImageState::hover
             : (widget.notification_enabled() && widget.notification_phase())
                 ? WidgetImageState::notify
                 : WidgetImageState::normal;
-        if (const Image* image = widget.image(state)) {
+        if (widget.type() == WidgetType::check_box) {
+            state = !widget.enabled()
+                ? (widget.checked() ? WidgetImageState::selected_disabled
+                    : WidgetImageState::disabled)
+                : (widget.checked() ? WidgetImageState::selected
+                    : WidgetImageState::normal);
+        } else if (widget.type() == WidgetType::two_state_button) {
+            state = !widget.enabled()
+                ? (widget.checked() ? WidgetImageState::selected_disabled
+                    : WidgetImageState::disabled)
+                : ((widget.checked() || pressed_ == index)
+                    ? WidgetImageState::selected : WidgetImageState::normal);
+        } else if (widget.type() == WidgetType::button && widget.enabled()
+            && widget.selected_visual() && pressed_ != index) {
+            state = WidgetImageState::hover;
+        }
+        const auto draw_hook = widget_draw_hooks_.find(&widget);
+        if (draw_hook != widget_draw_hooks_.end()) {
+            changed = draw_hook->second(renderer, widget) || changed;
+        } else if (const Image* image = widget.image(state);
+                image != nullptr && widget.type() != WidgetType::rate_bar) {
             if (widget.render_scale() != 256) {
                 const auto width = static_cast<std::uint32_t>(
                     (static_cast<std::uint64_t>(image->width) * widget.render_scale()) >> 8);
@@ -1251,7 +2347,8 @@ bool ScpWindow::render(SoftwareRenderer& renderer) {
             behavior != nullptr && dynamic_cast<ComboBox*>(behavior) == nullptr) {
             changed = behavior->render(renderer) || changed;
         }
-        if (!widget.text().empty()) {
+        if (!widget.text().empty() && widget.type() != WidgetType::rich_text
+            && widget.type() != WidgetType::rate_bar) {
             const LogicalRect& bounds = widget.bounds();
             const std::int64_t left = std::max<std::int64_t>(0, bounds.x);
             const std::int64_t top = std::max<std::int64_t>(0, bounds.y);
@@ -1400,6 +2497,21 @@ bool handle_scp_event(ScpWindows& windows, const WindowEvent& event) {
             }
         }
         return consumed;
+    }
+    // LButtonUp during CANDRAG is captured by the dragging window (native flag
+    // 0x20 branch in LButtonUp 0x8b7590 consumes release without click dispatch).
+    if (event.type == WindowEvent::Type::left_button_up
+        || event.type == WindowEvent::Type::input_cancelled) {
+        bool captured = false;
+        for (auto& window : windows) {
+            if (window != nullptr && window->window_dragging()) {
+                window->handle_event(event);
+                captured = true;
+            }
+        }
+        if (captured) {
+            return true;
+        }
     }
     // A combo's popup can extend into a later SCP window (the main bar's
     // channel list overlaps chat.scp). Route both the selection press and its

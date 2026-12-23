@@ -85,6 +85,9 @@ struct WindowEvent {
         ime_composition,
         ime_commit,
         ime_cancel,
+        // Delivered by an input source that detects double clicks; the
+        // Win32 message pump does not opt into CS_DBLCLKS.
+        left_button_double_click,
     };
 
     Type type = Type::resized;

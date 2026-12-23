@@ -12,6 +12,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -423,6 +424,34 @@ ScpDocument ScpParser::parse(std::span<const std::byte> data,
                 }
                 continue;
             }
+            if (name == "#DEFINE" && active) {
+                const std::size_t nsplit = argument.find_first_of(" \t");
+                if (nsplit != std::string::npos) {
+                    const std::string macro = argument.substr(0, nsplit);
+                    std::string val = trim(argument.substr(nsplit + 1));
+                    if (val.size() >= 2 && val.front() == '"' && val.back() == '"') {
+                        val = trim(val.substr(1, val.size() - 2));
+                    }
+                    try {
+                        std::size_t used = 0;
+                        const bool hex = val.find("0x") != std::string::npos
+                            || val.find("0X") != std::string::npos;
+                        const long long num = std::stoll(val, &used, hex ? 16 : 10);
+                        if (used == val.size()
+                            && num >= -2147483648LL && num <= 2147483647LL
+                            && macro.find('(') == std::string::npos) {
+                            result.defines[macro] = std::to_string(num);
+                        }
+                    } catch (const std::exception&) {
+                        // Non-numeric / expression defines are not numeric macros.
+                    }
+                }
+                continue;
+            }
+            if (name == "#UNDEF" && active) {
+                result.defines.erase(trim(argument));
+                continue;
+            }
             if (name != "#DEFINE" && name != "#UNDEF" && name != "#PRAGMA") {
                 warning(line_number, "unknown directive " + line);
             }
@@ -443,6 +472,10 @@ ScpDocument ScpParser::parse(std::span<const std::byte> data,
         std::string kind;
         std::string tail;
         if (block_start(line, kind, tail)) {
+            static const std::regex file_pattern(
+                R"(\bFILE\s*=\s*("[^"]*"|\S+))", std::regex_constants::icase);
+            std::smatch file_match;
+            const bool is_file_ref = std::regex_search(tail, file_match, file_pattern);
             if (stack.size() >= options.max_depth) {
                 throw FormatError("SCP depth budget exceeded: file=" + result.source_file
                     + ":" + std::to_string(line_number));
@@ -456,6 +489,17 @@ ScpDocument ScpParser::parse(std::span<const std::byte> data,
             node.type = block_type(tail);
             node.source_file = result.source_file;
             node.line = line_number;
+            if (is_file_ref) {
+                // Inline FILE="..." headers reference an external SCP leaf and
+                // have no matching END in the enclosing block.
+                node.properties.emplace_back("FILE", file_match[1].str());
+                if (stack.empty()) {
+                    result.windows.push_back(std::move(node));
+                } else {
+                    stack.back()->children.push_back(std::move(node));
+                }
+                continue;
+            }
             if (stack.empty()) {
                 result.windows.push_back(std::move(node));
                 stack.push_back(&result.windows.back());
@@ -596,6 +640,9 @@ ScpDocument ScpParser::load(ResourceProvider& resources, std::string source_file
                 load_file(existing == candidates.end() ? child : *existing, depth + 1);
             }
             if (!is_root) {
+                for (const auto& [mk, mv] : document.defines) {
+                    result.defines[mk] = mv;
+                }
                 result.warnings.insert(result.warnings.end(), document.warnings.begin(),
                     document.warnings.end());
                 for (ScpNode& node : document.windows) {

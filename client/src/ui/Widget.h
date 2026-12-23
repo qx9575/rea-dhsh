@@ -23,9 +23,29 @@ enum class WidgetType {
     combo_box,
     scroll,
     unsupported,
+    check_box,
+    two_state_button,
+    image_list,
+    list_view,
+    txt_list,
+    rich_text,
+    tree_view,
+    radio_group,
+    rate_bar,
+    spin,
 };
 
 class Widget;
+
+// A native widget message queued by a behavior during an input callback and
+// delivered by ScpWindow after the callback returns. native_value is the
+// native HandleMessage value parameter (matched against MESSAGE <n> filters);
+// item_index is the optional selected/hovered item or child index.
+struct ControlNotice {
+    std::string type;
+    int native_value = 0;
+    int item_index = -1;
+};
 
 // Optional per-widget interaction logic owned by ScpWindow and looked up by
 // widget. Mouse events arrive in the window's native logical coordinates.
@@ -38,6 +58,18 @@ public:
     virtual bool on_wheel(int delta) = 0;
     virtual void on_cancelled() = 0;
     virtual bool render(SoftwareRenderer& renderer) = 0;
+
+    virtual const Widget* owner_widget() const noexcept { return nullptr; }
+    virtual bool wants_hover_events() const noexcept { return false; }
+    virtual std::optional<std::string> item_tooltip() const { return std::nullopt; }
+    virtual std::vector<ControlNotice> take_notices() { return {}; }
+
+    // Optional generic linked-scrollbar model (used by child SCROLL sync).
+    virtual bool supports_linked_scroll() const noexcept { return false; }
+    virtual int linked_scroll_offset() const noexcept { return 0; }
+    virtual int linked_max_scroll_offset() const noexcept { return 0; }
+    virtual int linked_page_size() const noexcept { return 1; }
+    virtual void set_linked_scroll_offset(int offset) { (void)offset; }
 };
 
 enum class WidgetImageState : std::size_t {
@@ -46,6 +78,8 @@ enum class WidgetImageState : std::size_t {
     pressed = 2,
     disabled = 3,
     notify = 4,
+    selected = 5,
+    selected_disabled = 6,
 };
 
 class Widget {
@@ -92,6 +126,14 @@ public:
         visible_ = parent_visible_ && local_visible_;
     }
     void set_enabled(bool enabled) noexcept { enabled_ = enabled; }
+    // State bit 0 (FS2StButton/FSCheckBox +0x248): ISCHECKED for CHECKBOX,
+    // Selected visual state for TWOSTBTN. Independent of transient press.
+    bool checked() const noexcept { return checked_; }
+    void set_checked(bool checked) noexcept { checked_ = checked; }
+    // Local radio visual latch: renders plain BUTTON with its hover/state-1
+    // image (native FSButton state 1) while keeping local enabled state.
+    void set_selected_visual(bool selected) noexcept { selected_visual_ = selected; }
+    bool selected_visual() const noexcept { return selected_visual_; }
     void set_tooltip_enabled(bool enabled) noexcept { tooltip_enabled_ = enabled; }
     bool tooltip_enabled() const noexcept { return tooltip_enabled_; }
     // Notification flash state (native slot 1 = mouseon2.tga). Independent of
@@ -116,6 +158,13 @@ public:
         bounds_.height = height;
     }
     void set_client_rect(LogicalRect rect) { client_rect_ = rect; }
+    void set_text(std::string text) { text_ = std::move(text); }
+    // Native FSButton formatted text path 0x8d4b36..0x8d4c0e centers text when
+    // +0x25c byte2 == 0 (ctor default 0 at 0x8d5046); opt-in centered draw.
+    void set_text_centered(bool centered) noexcept { text_centered_ = centered; }
+    bool text_centered() const noexcept { return text_centered_; }
+    void set_text_color(COLORREF color) noexcept { text_color_override_ = color; }
+    std::optional<COLORREF> text_color_override() const noexcept { return text_color_override_; }
 
 private:
     Widget(const ScpNode& node, std::string source_file,
@@ -125,6 +174,8 @@ private:
     std::string source_file_;
     std::string name_;
     std::string text_;
+    bool text_centered_ = false;
+    std::optional<COLORREF> text_color_override_;
     LogicalRect bounds_;
     std::optional<LogicalRect> client_rect_;
     WidgetType type_ = WidgetType::unsupported;
@@ -132,11 +183,13 @@ private:
     bool local_visible_ = true;
     bool visible_ = true;
     bool enabled_ = true;
+    bool checked_ = false;
+    bool selected_visual_ = false;
     bool tooltip_enabled_ = true;
     bool notification_enabled_ = false;
     bool notification_phase_ = false;
     std::uint32_t render_scale_ = 256;
-    std::array<std::optional<Image>, 5> images_;
+    std::array<std::optional<Image>, 7> images_;
 };
 
 // Parses an "r,g,b" SCP color property such as TEXTCOLOR.
@@ -156,11 +209,14 @@ int default_ui_list_row_height();
 // coordinates). The result is a clip-sized RGBA image carrying per-pixel
 // coverage in alpha, or an empty image when nothing is drawable.
 Image rasterize_text_image(std::string_view text, const LogicalRect& bounds,
-    const LogicalRect& clip, COLORREF color);
+    const LogicalRect& clip, COLORREF color, bool centered = false);
 
 // Moves a byte offset by whole UTF-8 codepoints; the result always lands on
 // a codepoint boundary clamped to [0, text.size()].
 std::size_t utf8_advance(std::string_view text, std::size_t offset,
     long long delta);
+
+// Width in logical pixels of one UTF-8 run using create_default_ui_font().
+int measure_ui_text_width(std::string_view text);
 
 } // namespace dhsh

@@ -73,6 +73,36 @@ WidgetType widget_type(std::string_view type) {
     if (normalized == "SCROLL") {
         return WidgetType::scroll;
     }
+    if (normalized == "CHECKBOX") {
+        return WidgetType::check_box;
+    }
+    if (normalized == "TWOSTBTN") {
+        return WidgetType::two_state_button;
+    }
+    if (normalized == "IMGLIST") {
+        return WidgetType::image_list;
+    }
+    if (normalized == "LISTVIEW") {
+        return WidgetType::list_view;
+    }
+    if (normalized == "TXTLIST") {
+        return WidgetType::txt_list;
+    }
+    if (normalized == "RICHTEXT") {
+        return WidgetType::rich_text;
+    }
+    if (normalized == "TREEVIEW") {
+        return WidgetType::tree_view;
+    }
+    if (normalized == "RADIOGROUP") {
+        return WidgetType::radio_group;
+    }
+    if (normalized == "RATEBAR") {
+        return WidgetType::rate_bar;
+    }
+    if (normalized == "SPIN") {
+        return WidgetType::spin;
+    }
     return WidgetType::unsupported;
 }
 
@@ -141,7 +171,8 @@ Widget::Widget(const ScpNode& node, std::string source_file,
       parent_visible_(visible),
       local_visible_(!boolean_property(*node_, "HIDE", false)),
       visible_(parent_visible_ && local_visible_),
-      enabled_(boolean_property(*node_, "ENABLE", true)) {
+      enabled_(boolean_property(*node_, "ENABLE", true)),
+      checked_(boolean_property(*node_, "ISCHECKED", false)) {
     if (const std::string* name = node_->property("NAME")) {
         name_ = scp_unquote(*name);
     } else {
@@ -152,8 +183,33 @@ Widget::Widget(const ScpNode& node, std::string source_file,
     }
 }
 
+// Native FSButton SetState (1.50.45 0x8d4340 -> 0x8d4390/0x8d43b2) and skin
+// load (0x8d4980..0x8d49fb) size +0xa8/+0xac from the image while +0x26c is 0.
+// Keep layout bounds_ from SCP RECT (hosts/tests place and click by it), and
+// for APG WINDOW buttons whose skin overflows the RECT use the drawn image
+// area (render draws natural size at bounds.x/y); palace tab_0 RECT is
+// 116x33 while btn_graph.apg is 32x88. Skins contained in RECT keep bounds_.
 LogicalRect Widget::hit_bounds() const noexcept {
-    if (render_scale_ == 256 || !images_[0].has_value()) {
+    if (render_scale_ == 256) {
+        if (type_ == WidgetType::button && node_ != nullptr
+            && node_->kind == "WINDOW"
+            && node_->property("BMPPATHAPG") != nullptr) {
+            const Image* current = image();
+            if (current != nullptr && current->width >= 8 && current->height >= 8
+                && current->width <= static_cast<std::uint32_t>(
+                    std::numeric_limits<std::int32_t>::max())
+                && current->height <= static_cast<std::uint32_t>(
+                    std::numeric_limits<std::int32_t>::max())) {
+                const auto iw = static_cast<std::int32_t>(current->width);
+                const auto ih = static_cast<std::int32_t>(current->height);
+                if (iw > bounds_.width || ih > bounds_.height) {
+                    return {bounds_.x, bounds_.y, iw, ih};
+                }
+            }
+        }
+        return bounds_;
+    }
+    if (!images_[0].has_value()) {
         return bounds_;
     }
     const Image& source = *images_[0];
@@ -170,6 +226,12 @@ const Image* Widget::image() const noexcept {
 }
 
 const Image* Widget::image(WidgetImageState state) const noexcept {
+    if (state == WidgetImageState::selected_disabled
+        && !images_[static_cast<std::size_t>(state)].has_value()) {
+        // Native FS2StButton::SetState falls back to index (state & 1),
+        // which for state 3 is the Selected image rather than Disable.
+        state = WidgetImageState::selected;
+    }
     const auto& selected = images_[static_cast<std::size_t>(state)];
     if (selected.has_value()) {
         return &*selected;
@@ -183,6 +245,16 @@ bool Widget::intercepts_input() const noexcept {
         && (images_[0].has_value() || !text_.empty() || type_ == WidgetType::button
             || type_ == WidgetType::edit || type_ == WidgetType::list_view_ex
             || type_ == WidgetType::rich_edit || type_ == WidgetType::combo_box
+            || type_ == WidgetType::check_box
+            || type_ == WidgetType::two_state_button
+            || type_ == WidgetType::image_list
+            || type_ == WidgetType::list_view
+            || type_ == WidgetType::txt_list
+            || type_ == WidgetType::rich_text
+            || type_ == WidgetType::tree_view
+            || type_ == WidgetType::radio_group
+            || type_ == WidgetType::scroll
+            || type_ == WidgetType::rate_bar
             || node_->property("MESSAGE") != nullptr);
 }
 
@@ -280,8 +352,25 @@ int default_ui_list_row_height() {
     return std::max(1, line_height + 4);
 }
 
+int measure_ui_text_width(std::string_view text) {
+    if (text.empty()) return 0;
+    const std::wstring wide = utf8_to_wide(text);
+    if (wide.empty()) return 0;
+    HDC dc = CreateCompatibleDC(nullptr);
+    HFONT font = create_default_ui_font();
+    const HGDIOBJ old_font = (dc != nullptr && font != nullptr)
+        ? SelectObject(dc, font) : nullptr;
+    SIZE size{0, 0};
+    const bool ok = dc != nullptr
+        && GetTextExtentPoint32W(dc, wide.data(), static_cast<int>(wide.size()), &size) != FALSE;
+    if (old_font != nullptr) SelectObject(dc, old_font);
+    if (font != nullptr) DeleteObject(font);
+    if (dc != nullptr) DeleteDC(dc);
+    return ok ? std::max(1, static_cast<int>(size.cx)) : static_cast<int>(wide.size()) * 8;
+}
+
 Image rasterize_text_image(std::string_view text, const LogicalRect& bounds,
-    const LogicalRect& clip, COLORREF color) {
+    const LogicalRect& clip, COLORREF color, bool centered) {
     Image result;
     if (clip.width <= 0 || clip.height <= 0 || text.empty()) {
         return result;
@@ -319,7 +408,8 @@ Image rasterize_text_image(std::string_view text, const LogicalRect& bounds,
     RECT rect{bounds.x - clip.x, bounds.y - clip.y,
         bounds.x - clip.x + bounds.width, bounds.y - clip.y + bounds.height};
     DrawTextW(dc, wide.data(), static_cast<int>(wide.size()), &rect,
-        DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        (centered ? DT_CENTER | DT_VCENTER : DT_LEFT)
+        | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     GdiFlush();
 
     result.width = static_cast<std::uint32_t>(clip.width);

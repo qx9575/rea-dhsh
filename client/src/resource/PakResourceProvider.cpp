@@ -80,18 +80,42 @@ PakResourceProvider::PakResourceProvider(
     for (std::size_t archive_index = 0; archive_index < archives_.size(); ++archive_index) {
         const auto index_start = std::chrono::steady_clock::now();
         const std::vector<PakEntry>& entries = archives_[archive_index]->entries();
+        std::string pak_stem = pak_names_[archive_index];
+        const std::size_t slash = pak_stem.find_last_of("/\\");
+        if (slash != std::string::npos) {
+            pak_stem = pak_stem.substr(slash + 1);
+        }
+        if (pak_stem.size() >= 4) {
+            std::string suffix = pak_stem.substr(pak_stem.size() - 4);
+            for (char& ch : suffix) {
+                ch = ascii_lower(ch);
+            }
+            if (suffix == ".pak") {
+                pak_stem.resize(pak_stem.size() - 4);
+            }
+        }
+        for (char& ch : pak_stem) {
+            ch = ascii_lower(ch);
+        }
+        // SCP "#include \"config/...\"" names the base config.pak tree explicitly,
+        // bypassing 800config.pak overlay wrappers that would include themselves.
+        const bool has_tree_alias = pak_stem == "config" || pak_stem == "800config";
         for (std::size_t entry_index = 0; entry_index < entries.size(); ++entry_index) {
             const PakEntry& entry = entries[entry_index];
             const std::string key = normalize_logical_path(entry.path);
             if (key.empty()) {
                 continue;
             }
-            index_[key].push_back(IndexedSource{
+            const IndexedSource source{
                 archive_index,
                 entry_index,
                 pak_names_[archive_index],
                 entry.path,
-            });
+            };
+            index_[key].push_back(source);
+            if (has_tree_alias) {
+                index_[pak_stem + '/' + key].push_back(source);
+            }
         }
         if (diagnostics != nullptr) {
             diagnostics->at(archive_index).index_ms = elapsed(index_start);
