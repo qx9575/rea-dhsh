@@ -1110,6 +1110,24 @@ void MainPanelHost::setup_batch_local_rules(std::size_t index, ScpWindow& window
                 });
             }
         }
+        // Native draws gold/silver strip A16 BMPs at widget_pos + header_off
+        // ((15,0) for ib_main_gold800bg/silver800bg) while the radio TGA circles
+        // draw at widget_pos without header (verified against shop.png: ref
+        // circle draw (161,517), strip draw (176,514) under ref mapping +6,+9
+        // from root-relative widget pos). Render draws BMP at widget bounds,
+        // so translate the two strip widgets once by their own A16 header_off.
+        // Checkbox bounds and text strings stay untouched; ib_sync_tab1 only
+        // toggles visibility, keeping alignment across top-3 switches/reopen.
+        const char* gold_strip_names[] = {
+            "ib_main_goldbg_gold", "ib_main_goldbg_silver"};
+        for (const char* sn : gold_strip_names) {
+            Widget* sw = window.find_widget(sn);
+            if (sw != nullptr) {
+                if (const std::string* bmp = sw->node().property("BMP")) {
+                    sw->translate(a16_hotspot_offset(resources_, scp_unquote(*bmp)));
+                }
+            }
+        }
         apply_batch_local_defaults(index);
         return;
     }
@@ -1257,6 +1275,20 @@ void MainPanelHost::setup_batch_local_rules(std::size_t index, ScpWindow& window
         }
         for (const auto& [w, delta] : adjustments) {
             w->translate(delta);
+        }
+        // Root-level close and right 3 tab buttons are direct root children
+        // outside bg_* subtrees. Their TGA/APG draw offset is (0,0), while
+        // native draws root bg_mainBG.a16 at root_pos + root_off ((36,0)).
+        // bg_* subtrees above already subtract root_off relative to root BMP
+        // draw origin; apply the same -root_off translation once to these 4
+        // root-level buttons (verified vs xingpan.png: root BMP draw (22,-5),
+        // close draw (556,35) -> rel root BMP (534,40), tabs rel (534,70/158/246)).
+        const char* root_level_buttons[] = {
+            "btn_Close", "btn_title_xingpan", "btn_title_xingyuan", "btn_title_TJ"};
+        for (const char* bn : root_level_buttons) {
+            if (Widget* bw = window.find_widget(bn)) {
+                bw->translate(LogicalPoint{-root_off.x, -root_off.y});
+            }
         }
         // SCP literal "lucktxt*" placeholders are replaced by native business
         // values; leave empty in local preview instead of faking values.

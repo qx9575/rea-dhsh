@@ -10245,6 +10245,210 @@ void test_real_fix8_legend_static_preview(const std::string& shdata) {
     std::cout << "FIX8_ITEM legend native LegendBG0, 7 phase CSV rects/skins, 6 PhaseLine rects/visibility, phase preview and reopen OK" << std::endl;
 }
 
+
+void test_real_fix9_shop_radio_and_xingpan_alignment(const std::string& shdata) {
+    using Type = dhsh::WindowEvent::Type;
+    const char* env_dir = std::getenv("DHSH_FIX9_EVIDENCE_DIR");
+    const std::string ev_dir = env_dir != nullptr ? env_dir : "";
+
+    const auto find_toolbar = [](RealAppChatFixture& app) -> dhsh::ScpWindow* {
+        for (const auto& w : app.windows) {
+            if (!w->widgets().empty() && w->widgets().front().name() == "barwnd_toolbar"
+                && w->find_widget("barwnd_toolbar_task") != nullptr) {
+                return w.get();
+            }
+        }
+        return nullptr;
+    };
+    const auto click_toolbar_target = [&](RealAppChatFixture& app, dhsh::ScpWindow* toolbar,
+        const char* main_btn, const char* sub_btn) {
+        const auto click_pt = [&](dhsh::LogicalPoint pt) {
+            app.handle(mouse_event(Type::left_button_down, pt));
+            app.handle(mouse_event(Type::left_button_up, pt));
+        };
+        app.handle(mouse_event(Type::mouse_move, {5, 5}));
+        dhsh::Widget* main_w = toolbar->find_widget(main_btn);
+        check(main_w != nullptr, "fix9 toolbar main button missing");
+        dhsh::LogicalRect mb = main_w->hit_bounds();
+        app.handle(mouse_event(Type::mouse_move, {mb.x + mb.width / 2, mb.y + mb.height / 2}));
+        if (sub_btn != nullptr) {
+            dhsh::Widget* child = toolbar->find_widget(sub_btn);
+            check(child != nullptr && child->visible(), "fix9 submenu button not visible");
+            dhsh::LogicalRect cb = child->hit_bounds();
+            dhsh::LogicalPoint cp{cb.x + cb.width / 2, cb.y + cb.height / 2};
+            app.handle(mouse_event(Type::mouse_move, cp));
+            cb = child->hit_bounds();
+            cp = {cb.x + cb.width / 2, cb.y + cb.height / 2};
+            click_pt(cp);
+        } else {
+            mb = main_w->hit_bounds();
+            click_pt({mb.x + mb.width / 2, mb.y + mb.height / 2});
+        }
+        app.handle(mouse_event(Type::mouse_move, {5, 5}));
+    };
+    const auto render_win = [](dhsh::ScpWindow& win) {
+        dhsh::SoftwareRenderer r(800, 600);
+        win.render(r);
+        return r.target();
+    };
+    const auto click_widget = [&](RealAppChatFixture& app, dhsh::Widget* w) {
+        check(w != nullptr && w->hit_bounds().width > 0, "fix9 click widget invalid");
+        const auto b = w->hit_bounds();
+        const dhsh::LogicalPoint pt{b.x + b.width / 2, b.y + b.height / 2};
+        app.handle(mouse_event(Type::left_button_down, pt));
+        app.handle(mouse_event(Type::left_button_up, pt));
+    };
+    const auto click_point = [&](RealAppChatFixture& app, dhsh::LogicalPoint pt) {
+        app.handle(mouse_event(Type::left_button_down, pt));
+        app.handle(mouse_event(Type::left_button_up, pt));
+    };
+    const auto save_shot = [&](const std::string& name, const dhsh::Image& img) {
+        if (!ev_dir.empty()) {
+            save_bmp_evidence(ev_dir + "/" + name + ".bmp", img);
+        }
+    };
+    const auto check_rel_rect = [](const dhsh::Widget* w, const dhsh::LogicalRect& root_b,
+        int x, int y, int width, int height, const char* what) {
+        check(w != nullptr, what);
+        const dhsh::LogicalRect b = w->bounds();
+        check(b.x - root_b.x == x && b.y - root_b.y == y
+                && b.width == width && b.height == height, what);
+    };
+
+    // ---------- 1. Shop gold/silver strip vs radio circle native alignment ----------
+    {
+        const char* src = "ui/ib/ib_main3.scp";
+        RealAppChatFixture app(shdata);
+        dhsh::ScpWindow* tb = find_toolbar(app);
+        click_toolbar_target(app, tb, "barwnd_toolbar_shop", nullptr);
+        auto& host = *app.main_panel_host;
+        dhsh::ScpWindow* win = host.batch_panel_window(src);
+        check(win != nullptr && host.batch_panel_visible(src), "fix9 shop open failed");
+        const dhsh::LogicalRect rb = win->widget_at(0)->bounds();
+
+        const auto check_shop_geom = [&](const char* label) {
+            check_rel_rect(win->find_widget("ib_main_rg_gold"), rb, 155, 508, 16, 16, label);
+            check_rel_rect(win->find_widget("ib_main_rg_silver"), rb, 155, 533, 16, 16, label);
+            check_rel_rect(win->find_widget("ib_main_goldbg_gold"), rb, 170, 505, 152, 24, label);
+            check_rel_rect(win->find_widget("ib_main_goldbg_silver"), rb, 170, 529, 152, 24, label);
+        };
+        check_shop_geom("shop initial native circle/strip offsets mismatch");
+        app.handle(mouse_event(Type::mouse_move, {5, 5}));
+        const dhsh::Image shop_def = render_win(*win);
+        save_shot("shop_after_default", shop_def);
+
+        // Click silver radio circle center (physical-equivalent input path via app.handle)
+        dhsh::Widget* silver = win->find_widget("ib_main_rg_silver");
+        const dhsh::LogicalRect sb = silver->hit_bounds();
+        click_point(app, {sb.x + sb.width / 2, sb.y + sb.height / 2});
+        check(silver->checked() && !win->find_widget("ib_main_rg_gold")->checked(),
+            "fix9 silver circle click did not check silver");
+        check_shop_geom("shop strip/circle moved after silver click");
+        app.handle(mouse_event(Type::mouse_move, {5, 5}));
+        const dhsh::Image shop_sil = render_win(*win);
+        check(shop_sil.rgba != shop_def.rgba, "fix9 silver radio skin did not change pixels");
+        save_shot("shop_after_silver_select", shop_sil);
+        click_widget(app, win->find_widget("ib_main_rg_gold"));
+        check(win->find_widget("ib_main_rg_gold")->checked(), "fix9 gold reselect failed");
+
+        // Top-3 switches: tab1=0 and tab1=1 keep aligned, tab1=2 hides group, back to tab1=0 unchanged
+        click_widget(app, win->find_widget("ib_main_vip"));
+        check(win->find_widget("ib_main_tab2grp2")->visible()
+                && win->find_widget("ib_main_goldbg")->visible(),
+            "fix9 shop VIP tab should show gold/silver group");
+        check_shop_geom("shop VIP tab strip/circle geometry drifted");
+        app.handle(mouse_event(Type::mouse_move, {5, 5}));
+        save_shot("shop_after_top_vip", render_win(*win));
+
+        click_widget(app, win->find_widget("ib_main_bindyb"));
+        check(!win->find_widget("ib_main_goldbg")->visible()
+                && win->find_widget("ib_main_bindYBbg")->visible(),
+            "fix9 shop bind-yb tab visibility mismatch");
+        save_shot("shop_after_top_bind", render_win(*win));
+
+        click_widget(app, win->find_widget("ib_main_gold"));
+        check(win->find_widget("ib_main_goldbg")->visible(), "fix9 shop back to top0 goldbg not visible");
+        check_shop_geom("shop back to top0 strip/circle geometry drifted");
+        app.handle(mouse_event(Type::mouse_move, {5, 5}));
+        check(render_win(*win).rgba == shop_def.rgba, "fix9 shop after tab roundtrip differs from default");
+
+        // Internal close and toolbar reopen
+        const auto closes = host.batch_close_rects(src);
+        check(!closes.empty(), "fix9 shop close rect missing");
+        click_point(app, {closes.front().x + closes.front().width / 2,
+                          closes.front().y + closes.front().height / 2});
+        check(!host.batch_panel_visible(src), "fix9 shop internal close failed");
+        click_toolbar_target(app, tb, "barwnd_toolbar_shop", nullptr);
+        app.handle(mouse_event(Type::mouse_move, {5, 5}));
+        check(host.batch_panel_visible(src) && render_win(*win).rgba == shop_def.rgba,
+            "fix9 shop reopen pixel drift");
+        save_shot("shop_reopen_default", render_win(*win));
+        click_point(app, {closes.front().x + closes.front().width / 2,
+                          closes.front().y + closes.front().height / 2});
+        check(!host.batch_panel_visible(src), "fix9 shop second close failed");
+        std::cout << "FIX9_ITEM shop circle/strip native header alignment, silver click, top3 visibility and reopen OK" << std::endl;
+    }
+
+    // ---------- 2. Xingpan root-level close + right 3 tabs alignment ----------
+    {
+        const char* src = "ui/xingpan/xingpan.scp";
+        RealAppChatFixture app(shdata);
+        dhsh::ScpWindow* tb = find_toolbar(app);
+        click_toolbar_target(app, tb, "barwnd_toolbar_starpalace", "barwnd_toolbar_xingpan");
+        auto& host = *app.main_panel_host;
+        dhsh::ScpWindow* win = host.batch_panel_window(src);
+        check(win != nullptr && host.batch_panel_visible(src), "fix9 xingpan open failed");
+        const dhsh::LogicalRect rb = win->widget_at(0)->bounds();
+
+        const auto check_xp_geom = [&](const char* label) {
+            check_rel_rect(win->find_widget("btn_Close"), rb, 534, 40, 32, 48, label);
+            check_rel_rect(win->find_widget("btn_title_xingpan"), rb, 534, 70, 32, 88, label);
+            check_rel_rect(win->find_widget("btn_title_xingyuan"), rb, 534, 158, 32, 88, label);
+            check_rel_rect(win->find_widget("btn_title_TJ"), rb, 534, 246, 32, 88, label);
+            // Visible close X is 32x32 TGA at bounds origin; its center must be in hit_bounds.
+            const dhsh::Widget* cl = win->find_widget("btn_Close");
+            const dhsh::LogicalPoint icon_center{cl->bounds().x + 16, cl->bounds().y + 16};
+            check(cl->hit_bounds().contains(icon_center),
+                "xingpan visible close X center outside hit_bounds");
+        };
+        check_xp_geom("xingpan initial root-level button native alignment mismatch");
+        app.handle(mouse_event(Type::mouse_move, {5, 5}));
+        const dhsh::Image xp_def = render_win(*win);
+        save_shot("xingpan_after_default", xp_def);
+
+        // Three right tabs via their hit_bounds centers
+        click_widget(app, win->find_widget("btn_title_xingyuan"));
+        check(win->find_widget("bg_xingyuan")->visible() && win->find_widget("bg_xingtu")->visible()
+                && !win->find_widget("bg_xingpan")->visible(),
+            "fix9 xingpan page 2 visibility wrong");
+        check_xp_geom("xingpan page 2 button positions drifted");
+        app.handle(mouse_event(Type::mouse_move, {5, 5}));
+        save_shot("xingpan_page2", render_win(*win));
+
+        click_widget(app, win->find_widget("btn_title_TJ"));
+        check(win->find_widget("bg_tujian")->visible() && !win->find_widget("bg_xingtu")->visible()
+                && !win->find_widget("bg_xingpan")->visible() && !win->find_widget("bg_xingyuan")->visible(),
+            "fix9 xingpan page 3 visibility wrong");
+        check_xp_geom("xingpan page 3 button positions drifted");
+        app.handle(mouse_event(Type::mouse_move, {5, 5}));
+        save_shot("xingpan_page3", render_win(*win));
+
+        // Close on page 3 using visible close X icon center point, then toolbar reopen
+        const dhsh::Widget* cl = win->find_widget("btn_Close");
+        click_point(app, {cl->bounds().x + 16, cl->bounds().y + 16});
+        check(!host.batch_panel_visible(src), "fix9 xingpan close via visible X center failed");
+        click_toolbar_target(app, tb, "barwnd_toolbar_starpalace", "barwnd_toolbar_xingpan");
+        app.handle(mouse_event(Type::mouse_move, {5, 5}));
+        check_xp_geom("xingpan reopen button positions drifted");
+        check(render_win(*win).rgba == xp_def.rgba,
+            "fix9 xingpan reopen default pixels differ");
+        save_shot("xingpan_reopen_default", render_win(*win));
+        click_point(app, {cl->bounds().x + 16, cl->bounds().y + 16});
+        check(!host.batch_panel_visible(src), "fix9 xingpan final close failed");
+        std::cout << "FIX9_ITEM xingpan right 3 tabs and close native alignment, 3 page switches, X hit and reopen OK" << std::endl;
+    }
+}
+
 int main(int argc, char** argv) {
     std::vector<std::pair<std::string, std::function<void()>>> tests = {
         {"parser tree, encoding, includes and conditionals", test_parser_tree_encoding_and_conditionals},
@@ -10392,6 +10596,8 @@ int main(int argc, char** argv) {
             [shdata] { test_real_fix7_team_local_preview(shdata); });
         tests.emplace_back("real stage4 fix8 legend native static preview",
             [shdata] { test_real_fix8_legend_static_preview(shdata); });
+        tests.emplace_back("real stage4 fix9 shop radio and xingpan alignment",
+            [shdata] { test_real_fix9_shop_radio_and_xingpan_alignment(shdata); });
     } else if (argc != 1) {
         std::cerr << "usage: dhsh_test_scp_ui [--real <shdata-directory>]\n";
         return 2;
